@@ -24,6 +24,7 @@ import "./price-tab.css";
 import "./grains.css";
 import {ChainContextChrome} from "@/components/chain-context-chrome";
 import {trackerReleased} from "@/lib/utility-rewards-tracker/server";
+import {usdcXmrSwapReleased} from "@/lib/usdc-xmr-swap-entry/server";
 
 export const metadata: Metadata = {
   title: "grainpad. ideas into existence.",
@@ -43,7 +44,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-theme="light" data-rewards-tracker={trackerReleased()?"v1":undefined} suppressHydrationWarning>
+    <html lang="en" data-theme="light" data-rewards-tracker={trackerReleased()?"v1":undefined} data-usdc-xmr-swap={usdcXmrSwapReleased()?"test":undefined} suppressHydrationWarning>
       <head>
         <link rel="preload" href="/fonts/albert-sans-latin-variable.woff2" as="font" type="font/woff2" crossOrigin="anonymous" fetchPriority="high"/>
         <meta name="theme-color" content="#ffffff"/>

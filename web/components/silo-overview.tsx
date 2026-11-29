@@ -34,7 +34,7 @@ import {SILO_MOVE_HASH} from './silo-move-private-screen';
 type Holdings={network?:'mainnet-beta'|'devnet';lamports:string|null;holdings:{mint:string;amount:string;decimals:number}[]};
 export type SiloXmrHistoryRow={id:string;height:number|null;incoming:string|null;outgoing:string|null;selfTransfer?:boolean;balanceDelta:string|null;fee:string|null;confirmations:number|null;status:string;timestamp?:number|null};
 type View='overview'|'wallets'|'send'|'swap'|'activity'|'settings'|'move';
-type Task='swap'|'cashout'|'atomic';
+type Task='swap'|'cashout'|'atomic'|'usdc';
 type Page='index'|'backup'|'contacts'|'devices'|'display'|'fees'|'build'|'about';
 type Reason={key:string;text:string;next?:{label:string;go:()=>void}};
 // Wallets are reached from Home rows, so Home is the current place while a wallet is open.
@@ -42,7 +42,7 @@ const views=[{id:'overview' as View,label:'Home',icon:House},{id:'swap' as View,
 const pages:Page[]=['index','backup','contacts','devices','display','fees','build','about'];
 const networks=['xmr','sol','zec','evm'];
 const subscribeNavigation=(changed:()=>void)=>{window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed);};
-const navigationSnapshot=()=>/^#settings\/(xmr|sol|zec|evm)$/.test(location.hash)?'#settings/devices':/^#(overview|wallets|send|swap|activity|settings)\/(xmr|sol|zec|evm|index|backup|contacts|devices|display|fees|build|about|cashout)$/.test(location.hash)||location.hash==='#swap/atomic'||location.hash===SILO_MOVE_HASH?location.hash:'#overview/xmr';
+const navigationSnapshot=()=>/^#settings\/(xmr|sol|zec|evm)$/.test(location.hash)?'#settings/devices':/^#(overview|wallets|send|swap|activity|settings)\/(xmr|sol|zec|evm|index|backup|contacts|devices|display|fees|build|about|cashout)$/.test(location.hash)||location.hash==='#swap/atomic'||location.hash==='#swap/usdc'||location.hash===SILO_MOVE_HASH?location.hash:'#overview/xmr';
 const pageTitle:Record<Page,string>={index:'settings',backup:'backup',contacts:'contacts',devices:'devices',display:'display',fees:'fees and privacy',build:'this build',about:'about'};
 const pageLine:Record<Page,string>={index:'Backup, devices, display, fees and what this build can do.',backup:'Your encrypted wallet is kept in this browser.',contacts:'Names for addresses you pay often. Kept only in this browser.',devices:'Sign in on another device, then unlock and approve it separately.',display:'How the wallet looks and what it shows on screen.',fees:'What stays public, what costs money and what this wallet cannot promise.',build:'What works in this build and what is held.',about:'Beta, not externally audited. Use small amounts.'};
 function dayLabel(time:number|null){if(time===null)return 'Time not recorded';const day=new Date(time),today=new Date(),start=(date:Date)=>Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate());const delta=Math.round((start(today)-start(day))/86400000);return delta===0?'Today':delta===1?'Yesterday':day.toISOString().slice(0,10);}
@@ -73,7 +73,7 @@ function monero(rows:SiloXmrHistoryRow[]|null,decimals=12):Activity[]{
   return {id:row.id,when:null,title,detail:xmrActivityDetail(row.confirmations,row.status),value:`${value} XMR`,state:failed?'held':row.confirmations!==null&&row.confirmations>=10?'ok':'held',word:failed?'Not confirmed yet':row.confirmations!==null&&row.confirmations>=10?'Confirmed':'Not confirmed yet',network:'xmr' as const};
  });
 }
-export function SiloOverview({moveEnabled=false,atomicEnabled=false,solanaOpen=false,launchpad='',prices=false,children,xmr,zec,publicReport,evm=null,test,zecSoon=true,solanaNetwork='mainnet-beta',releaseHeld=false,evmStart='off',swapMode='held',activityPage=null,xmrHistory=null,solanaActivityStatus='off',solanaOwner=null,backupNeeded=false,conversionLive=false,onRefreshSolana,onRefreshXmr=null,onLoadOlder=null}:{moveEnabled?:boolean;evmStart?:'off'|'held'|'ready';onRefreshSolana?:()=>SiloRefreshOutcome|Promise<SiloRefreshOutcome>;onRefreshXmr?:(()=>Promise<SiloRefreshOutcome>)|null;onLoadOlder?:(()=>void)|null;solanaActivityStatus?:SiloSolanaActivityStatus;solanaOwner?:string|null;backupNeeded?:boolean;atomicEnabled?:boolean;conversionLive?:boolean;solanaOpen?:boolean;launchpad?:string;beta?:SiloBeta|null;releaseHeld?:boolean;swapMode?:'preview'|'held'|'execute';children:ReactNode;xmr:SiloBalanceState;zec:SiloBalanceState;publicReport:Holdings|null;evm?:SiloEvmReport|null;test:boolean;zecSoon?:boolean;solanaNetwork?:'mainnet-beta'|'devnet';solanaTransfersEnabled?:boolean;prices?:boolean;activityPage?:SiloActivityPage|null;xmrHistory?:SiloXmrHistoryRow[]|null}){
+export function SiloOverview({moveEnabled=false,atomicEnabled=false,usdcTestEnabled=false,solanaOpen=false,launchpad='',prices=false,children,xmr,zec,publicReport,evm=null,test,zecSoon=true,solanaNetwork='mainnet-beta',releaseHeld=false,evmStart='off',swapMode='held',activityPage=null,xmrHistory=null,solanaActivityStatus='off',solanaOwner=null,backupNeeded=false,conversionLive=false,onRefreshSolana,onRefreshXmr=null,onLoadOlder=null}:{moveEnabled?:boolean;usdcTestEnabled?:boolean;evmStart?:'off'|'held'|'ready';onRefreshSolana?:()=>SiloRefreshOutcome|Promise<SiloRefreshOutcome>;onRefreshXmr?:(()=>Promise<SiloRefreshOutcome>)|null;onLoadOlder?:(()=>void)|null;solanaActivityStatus?:SiloSolanaActivityStatus;solanaOwner?:string|null;backupNeeded?:boolean;atomicEnabled?:boolean;conversionLive?:boolean;solanaOpen?:boolean;launchpad?:string;beta?:SiloBeta|null;releaseHeld?:boolean;swapMode?:'preview'|'held'|'execute';children:ReactNode;xmr:SiloBalanceState;zec:SiloBalanceState;publicReport:Holdings|null;evm?:SiloEvmReport|null;test:boolean;zecSoon?:boolean;solanaNetwork?:'mainnet-beta'|'devnet';solanaTransfersEnabled?:boolean;prices?:boolean;activityPage?:SiloActivityPage|null;xmrHistory?:SiloXmrHistoryRow[]|null}){
  useSiloKeyboardGuard();
  const unlockRows=useSiloUnlockState().state.rows,deckShown=unlockRows.length>0&&unlockRows.every(row=>row.status!=='open');
  const {appearance}=useSiloTheme();
@@ -83,9 +83,9 @@ export function SiloOverview({moveEnabled=false,atomicEnabled=false,solanaOpen=f
  const selectedNetwork=networks.includes(slot)?slot:'xmr';
  const network=selectedNetwork==='zec'?'xmr':selectedNetwork;
  /* While token-swap execution is held, the memecoin swap panel is not offered at all: Swap opens straight on Convert (SOL, USDC, XMR). */
- const swapHeld=swapMode==='held',task:Task=view==='swap'&&slot==='atomic'&&atomicEnabled?'atomic':swapHeld||(view==='swap'&&slot==='cashout')?'cashout':'swap';
+ const swapHeld=swapMode==='held',task:Task=view==='swap'&&slot==='usdc'&&usdcTestEnabled?'usdc':view==='swap'&&slot==='atomic'&&atomicEnabled?'atomic':swapHeld||(view==='swap'&&slot==='cashout')?'cashout':'swap';
  const navigate=(next:View,zone:string=network)=>{history.replaceState(history.state,'',`#${next}/${zone}`);window.dispatchEvent(new HashChangeEvent('hashchange'));};
- const setTask=(next:Task)=>navigate('swap',next==='cashout'?'cashout':next==='atomic'?'atomic':'sol');
+ const setTask=(next:Task)=>navigate('swap',next==='cashout'?'cashout':next==='atomic'?'atomic':next==='usdc'?'usdc':'sol');
  const setView=(next:View)=>navigate(next,next==='settings'?'index':network),setNetwork=(zone:string)=>navigate('wallets',zone);
  useSiloKeyboardFit();
  const {concealed,setConcealed,persistenceFailed}=useSiloBalanceVisibility();const [concealmentError,setConcealmentError]=useState('');
@@ -126,7 +126,7 @@ export function SiloOverview({moveEnabled=false,atomicEnabled=false,solanaOpen=f
  const swapOpens=swapMode!=='held';
  // Held features are absent from navigation, not shown as dead ends.
  // The bridge-free XMR->SOL swap lives under Swap too, so the tab shows whenever it is enabled even while Jupiter swaps are held.
- const shownViews=views.filter(item=>item.id!=='swap'||swapOpens||atomicEnabled);
+ const shownViews=views.filter(item=>item.id!=='swap'||swapOpens||atomicEnabled||usdcTestEnabled);
  const heldReason='Real-funds release is held. No native mainnet keys or payments can be opened until the release review is complete.';
  const goBuild=()=>navigate('settings','build');
  const icon=(state:string)=>state==='off'||state==='soon'?<CircleDashed size={16} aria-hidden="true"/>:state==='held'?<PauseCircle size={16} aria-hidden="true"/>:state==='locked'?<LockKeyhole size={16} aria-hidden="true"/>:state==='danger'?<AlertTriangle size={16} aria-hidden="true"/>:state==='ok'?<Check size={16} aria-hidden="true"/>:<span className="silo-dot"/>;
@@ -272,11 +272,11 @@ export function SiloOverview({moveEnabled=false,atomicEnabled=false,solanaOpen=f
   <a className="silo-textlink" href={`${launchpad}/`}>Built at Grainpad<ArrowUpRight size={14} aria-hidden="true"/></a>
   <a className="silo-textlink" href={`${launchpad}/scan`}>Field Scan<ArrowUpRight size={14} aria-hidden="true"/></a>
  </div>;
- const taskNote:Partial<Record<Task,string>>={atomic:'XMR to SOL · You claim on chain; if it stalls, funds come back.'};
+ const taskNote:Partial<Record<Task,string>>={atomic:'XMR to SOL · You claim on chain; if it stalls, funds come back.',usdc:'USDC and XMR, both directions · Test assets only, no real money.'};
  // The no-bridge swap is a third task; while token swaps are held the selector offers only Convert and No bridge.
- const taskIds:Task[]=[...(swapHeld?[]:['swap' as Task]),'cashout' as Task,...(atomicEnabled?['atomic' as Task]:[])];
+ const taskIds:Task[]=[...(swapHeld?[]:['swap' as Task]),'cashout' as Task,...(atomicEnabled?['atomic' as Task]:[]),...(usdcTestEnabled?['usdc' as Task]:[])];
  const taskKeys=(event:KeyboardEvent<HTMLButtonElement>)=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const order=taskIds;const next:Task=order[(order.indexOf(task)+(event.key==='ArrowLeft'||event.key==='ArrowUp'?order.length-1:1))%order.length];setTask(next);requestAnimationFrame(()=>document.getElementById(`silo-task-${next}`)?.focus());};
- const taskSelector=<div className="silo-task"><div className="silo-selector" role="radiogroup" aria-label="What do you want to do">{taskIds.map(id=><button key={id} id={`silo-task-${id}`} type="button" role="radio" aria-checked={task===id} tabIndex={task===id?0:-1} onKeyDown={taskKeys} onClick={()=>setTask(id)}><ArrowLeftRight size={20} aria-hidden="true"/>{id==='swap'?'Swap tokens':id==='cashout'?'Convert':<>No bridge{' '}<SiloBetaBadge/></>}</button>)}</div>{taskNote[task]&&<p className="silo-fine">{taskNote[task]}</p>}</div>;
+ const taskSelector=<div className="silo-task"><div className="silo-selector" role="radiogroup" aria-label="What do you want to do">{taskIds.map(id=><button key={id} id={`silo-task-${id}`} type="button" role="radio" aria-checked={task===id} tabIndex={task===id?0:-1} onKeyDown={taskKeys} onClick={()=>setTask(id)}><ArrowLeftRight size={20} aria-hidden="true"/>{id==='swap'?'Swap tokens':id==='cashout'?'Convert':id==='usdc'?<>USDC / XMR{' '}<span className="silo-test-badge">Test</span></>:<>No bridge{' '}<SiloBetaBadge/></>}</button>)}</div>{taskNote[task]&&<p className="silo-fine">{taskNote[task]}</p>}</div>;
  const subpage=view==='settings'&&page!=='index';
  return <div className="silo-app exposure-shell" data-view={view} data-network={network} data-theme={appearance} data-task={task} data-page={view==='settings'?page:undefined} data-send-open={view==='send'&&(network==='xmr'?xmr.opened:solanaOpen)?'true':undefined}><SiloAmountPad/>
   <aside className="silo-sidebar"><a href="/" className="silo-wordmark"><img className="silo-logo-full" src={appearance==='light'?'/brand/silo-connected-logo.svg':'/brand/silo-connected-logo-dark.svg'} alt="Silo" width={104} height={36}/><img className="silo-logo-compact" src={appearance==='light'?'/brand/silo-symbol.svg':'/brand/silo-symbol-dark.svg'} alt="Silo" width={30} height={32}/></a><p className="silo-sidebar-line">{SILO_TAGLINE}</p>
@@ -293,7 +293,7 @@ export function SiloOverview({moveEnabled=false,atomicEnabled=false,solanaOpen=f
    {view==='overview'&&home}
    {view==='move'&&!moveEnabled&&<p className="silo-fine" role="status">Moving SOL to private is not available in this build.</p>}
    {view==='send'&&<SiloSendScreen test={test} zone={network==='xmr'?'xmr':'sol'} solanaOpen={solanaOpen} solanaUnverified={solUnverified} solanaNetwork={solanaNetwork} xmrOpened={xmr.opened} xmrState={status} xmrAmount={currentXmrAmount===null?null:siloUnits(currentXmrAmount,12)} publicReport={publicReport??null} concealed={concealed} go={(next,zone)=>navigate(next,zone)}/>}
-   {view==='swap'&&(!swapHeld||atomicEnabled)&&taskSelector}
+   {view==='swap'&&(!swapHeld||atomicEnabled||usdcTestEnabled)&&taskSelector}
    {view==='wallets'&&network==='evm'&&<div className="silo-network-tabs" role="group" aria-label="Choose wallet network">{[['xmr','Monero',xmrState],['sol','Solana',publicReport?'Connected':'Not checked'],['evm','EVM',evm?'Connected':'Not checked']].map(([id,label,state])=><div className="silo-network-choice" key={id}><button aria-label={label} aria-describedby={`silo-network-status-${id}`} aria-pressed={network===id} onClick={()=>setNetwork(id)}><SiloAssetIcon asset={id==='sol'?'sol':id==='evm'?'evm':'xmr'}/><strong>{label}</strong></button><small id={`silo-network-status-${id}`} className="silo-network-status">{state}</small></div>)}</div>}
    {view==='activity'&&pendingSwap}
    {view==='activity'&&<SiloActivityFeed activityPage={activityPage} xmrHistory={xmrHistory} owner={solanaOwner} solanaStatus={solanaActivityStatus} onRefresh={onRefreshSolana} onRefreshXmr={onRefreshXmr??undefined} onLoadOlder={onLoadOlder} onOpenSwap={atomicEnabled?()=>setTask('atomic'):undefined} swapsPaused={swapsPaused} concealed={concealed} dayLabel={dayLabel}/>}

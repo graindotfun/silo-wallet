@@ -14,6 +14,7 @@ import {SITE} from "@/lib/site-config";
 import {ThemeToggle} from "@/components/theme-toggle";
 import {AppearanceControl} from "@/components/appearance-control";
 import {SILO_LINK_LABEL,SILO_URL} from "@/lib/grain-family";
+import {USDC_XMR_SWAP_URL} from "@/lib/usdc-xmr-swap-entry/gate.mjs";
 
 function subscribeToPath(onChange:()=>void) {
  window.addEventListener("popstate",onChange);
@@ -41,7 +42,7 @@ export function SiteHeader({walletAction,textOnly=false,showWallet=true}:{wallet
   {open&&<nav id="mobile-navigation" className="mobile-navigation gx-mobile-nav" aria-label="Mobile navigation">
    <div className="gx-mobile-primary">{link("/launches",<>explore launches <ArrowUpRight size={18}/></>)}{link("/launch",<>create a token <ArrowUpRight size={18}/></>)}{link("/rooms","rooms")}{link("/fees","creator desk")}{link("/rewards","holder rewards")}{link("/treasury","treasury")}{petLink("grainpet")}</div>
    <div className="gx-mobile-family"><span className="gx-label">grain family</span><a href={SILO_URL} rel="noopener" aria-label={SILO_LINK_LABEL} onClick={()=>setOpen(false)}><span><b>silo<span className="gx-dot">.</span></b><small>wallet by grain</small></span><ArrowUpRight size={18} aria-hidden="true"/></a></div>
-   <div className="gx-mobile-secondary"><span className="gx-label">more</span>{link("/markets/wxmr","wXMR market")}{link("/lab","research lab")}{link("/transparency","transparency")}{link("/platform","platform status")}<a href={SITE.discord} target="_blank" rel="noreferrer" onClick={()=>setOpen(false)}>discord community <ArrowUpRight size={14}/></a><a href={SITE.github} target="_blank" rel="noopener noreferrer" onClick={()=>setOpen(false)}>GitHub source <ArrowUpRight size={14}/></a></div>
+   <div className="gx-mobile-secondary"><span className="gx-label">more</span><a className="gx-swap-test-link" href={USDC_XMR_SWAP_URL} onClick={()=>setOpen(false)}>swap USDC / XMR <small className="gx-test-tag">test</small></a>{link("/markets/wxmr","wXMR market")}{link("/lab","research lab")}{link("/transparency","transparency")}{link("/platform","platform status")}<a href={SITE.discord} target="_blank" rel="noreferrer" onClick={()=>setOpen(false)}>discord community <ArrowUpRight size={14}/></a><a href={SITE.github} target="_blank" rel="noopener noreferrer" onClick={()=>setOpen(false)}>GitHub source <ArrowUpRight size={14}/></a></div>
    <div className="gx-mobile-appearance"><AppearanceControl/></div>
   </nav>}
  </header>;

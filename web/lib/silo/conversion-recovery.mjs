@@ -1,4 +1,5 @@
 import {encryptedCrosschainStore} from './crosschain-store.mjs';
+import {SILO_TEST_STATE_ID,SILO_TEST_STATE_KIND} from '../usdc-xmr/silo-store.mjs';
 const MAX_ATTEMPTS=64;
 // No-bridge XMR to SOL swap records (alice-flow RECORD_KIND) travel in the same encrypted journal, next to the conversion handles.
 const ATOMIC_ROW='silo-atomic-swap-row-v1';
@@ -48,6 +49,9 @@ export async function createSiloConversionRecovery({passphrase,snapshot=null}){
     const next=queue.then(async()=>{active();
      if(!record||typeof record.swapId!=='string'||!/^[a-f0-9]{64}$/.test(record.swapId)||typeof record.kind!=='string')throw Error('conversion-recovery-record');
      const id=`atomic:${record.swapId}`,known=atomic.get(record.swapId),pinned=structuredClone(record);
+     // The USDC <-> XMR test state lives in one fixed row: a real swap can never take that id (a maker picks swap ids), and no row
+     // ever changes between the test kind and a real kind, so test data can never overwrite a real record or the other way round.
+     if((record.swapId===SILO_TEST_STATE_ID)!==(record.kind===SILO_TEST_STATE_KIND)||(known&&(known.record?.kind===SILO_TEST_STATE_KIND)!==(record.kind===SILO_TEST_STATE_KIND)))throw Error('conversion-recovery-reserved');
      // A payment that may have gone out stays recorded whatever a later, older copy says (H6): the flag never clears.
      if(known?.record?.fundingAttempted&&!pinned.fundingAttempted)pinned.fundingAttempted=known.record.fundingAttempted;
      // SOL -> XMR: a SOL lock that may have gone out stays recorded the same way, so a stale copy can never lead to a second lock.
