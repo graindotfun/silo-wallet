@@ -281,7 +281,7 @@ export function SiloNativeZone({zone,node:configuredNode,network,release,reviewe
   // A sync, an export or a payment holds the wallet for seconds (minutes on a first mainnet sync, and every 30 s while a payment
   // confirms). A swap record must not be dropped because it arrived during one of them: wait for the wallet, bounded, then save.
   const settled=async()=>{for(let waited=0;working.current&&waited<SILO_ATOMIC_WALLET_WAIT_MS;waited+=100)await wait(100);return allowed();};
-  onAtomicBridge?.({network:network==='mainnet'?'mainnet':'stagenet',available:network==='mainnet'?release.ready&&!needsBackup:!needsBackup,
+  onAtomicBridge?.({network:network==='mainnet'?'mainnet':'stagenet',sessionKey:operation,available:network==='mainnet'?release.ready&&!needsBackup:!needsBackup,
    records:()=>current()?journal.atomicRecords():[],
    saveRecord:async record=>{if(!await settled())throw Error('The wallet is busy or locked. Try again in a moment.');working.current=true;setBusy(true);try{await journal.saveAtomic(record);if(!current()||!reviewed())throw Error('Wallet state changed.');await conversionSave.current(active,operation);if(!current()||!reviewed())throw Error('Wallet state changed.');}finally{if(current()){working.current=false;setBusy(false);}}},
    lockStatus:async query=>{if(!current()||typeof (active as unknown as {lockStatus?:unknown}).lockStatus!=='function')return {found:false,txid:null,confirmations:null,height:null};return (active as unknown as {lockStatus:(q:{address:string;amountAtomic:string})=>Promise<{found:boolean;txid:string|null;confirmations:number|null;height:number|null}>}).lockStatus(query);},

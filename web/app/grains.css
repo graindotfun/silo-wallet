@@ -1263,3 +1263,7 @@ html[data-theme] body .docs-index li a>span{color:var(--gx-mute)}
 html[data-theme] body .gx-tile.is-g .gx-chip.is-quiet,html[data-theme] body .gx-tile.is-k .gx-chip.is-quiet{color:#fff;border-color:rgba(255,255,255,.55)}
 html[data-theme="dark"] body .gx-tile.is-k .gx-chip.is-quiet,html[data-theme] body :is(.gx-tile.is-o,.gx-tile.is-w) .gx-chip.is-quiet{color:#101010;border-color:rgba(16,16,16,.55)}
 html[data-skin="c"][data-theme="light"] :is(.launch-row h3 span,.launch-row p,.proof-address code,.page-heading>p,.panel>p,.setup-note,.muted,.limitations-grid p,.shell .notice,.eyebrow,.build-label,.address-line,.empty-state,.workspace-rewards,.economics-grid p,.network,.check-line,dt):not(.gx-tile *,.gx-onor *,.gx-onor){color:var(--gx-mute)}
+
+/* USDC <-> XMR test swap entry: present in markup, shown only when the server flag sets html[data-usdc-xmr-swap]. */
+html:not([data-usdc-xmr-swap="test"]) .gx-swap-test-link{display:none!important}
+.gx-test-tag{font-size:.72em;text-transform:uppercase;letter-spacing:.04em;opacity:.7;margin-left:.3em}

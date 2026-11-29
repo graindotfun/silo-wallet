@@ -720,7 +720,11 @@ button.silo-account:hover{background:var(--silo-hover);border-radius:var(--silo-
 
 /* ───────── View switching: every zone stays mounted; the shell shows the parts of the current view ───────── */
 .silo-app[data-view=overview] .silo-wallet-controls{display:none}
-.silo-app[data-view=swap] .silo-wallet-controls>section:not(#silo-swap):not(#silo-conversion):not(#silo-atomic):not(#silo-atomic-reverse):not(#silo-atomic-dir):not(.silo-conv-deposit){display:none}
+.silo-app[data-view=swap] .silo-wallet-controls>section:not(#silo-swap):not(#silo-conversion):not(#silo-atomic):not(#silo-atomic-reverse):not(#silo-atomic-dir):not(#silo-usdc-test):not(.silo-conv-deposit){display:none}
+/* USDC <-> XMR test swap: only on its own task, and alone there. */
+.silo-app:not([data-view=swap][data-task=usdc]) #silo-usdc-test{display:none}
+.silo-app[data-view=swap][data-task=usdc] #silo-swap,.silo-app[data-view=swap][data-task=usdc] #silo-conversion,.silo-app[data-view=swap][data-task=usdc] .silo-conv-deposit,.silo-app[data-view=swap][data-task=usdc] #silo-atomic,.silo-app[data-view=swap][data-task=usdc] #silo-atomic-reverse,.silo-app[data-view=swap][data-task=usdc] #silo-atomic-dir{display:none}
+.silo-test-badge{display:inline-flex;align-items:center;padding:0 6px;border-radius:4px;border:1px solid currentColor;font-size:11px;line-height:16px;letter-spacing:.04em;text-transform:uppercase;opacity:.8}
 .silo-app[data-view=swap][data-task=swap] .silo-conv-deposit{display:none}
 .silo-app:not([data-view=swap]) .silo-conv-deposit{display:none}
 .silo-app[data-view=swap][data-task=swap] #silo-conversion{display:none}

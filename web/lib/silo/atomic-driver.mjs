@@ -19,6 +19,8 @@ export const SILO_ATOMIC_MAINNET_PUBLIC_RPC='https://solana-rpc.publicnode.com';
 export const PUBLIC_RPC={mainnet:SILO_ATOMIC_MAINNET_PUBLIC_RPC,devnet:'https://api.devnet.solana.com'};
 const FINAL=new Set(['done','rejected']);
 export const atomicRecordActive=record=>record?.kind==='silo-atomic-xmr-sol-v1'&&!FINAL.has(record.status);
+/** XMR -> USDC (alice-usdc-flow) records: the same driver runs them, one driver instance per flow. */
+export const usdcAtomicRecordActive=record=>record?.kind==='silo-atomic-xmr-usdc-v1'&&!FINAL.has(record.status);
 const message=error=>error instanceof Error?error.message:'unknown';
 const withTimeout=(promise,ms)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),ms))]);
 
@@ -60,6 +62,8 @@ export function atomicProgress(record,{confirmations=null}={}){
  *   daemonHeight(), sweepRecovery(keys) }.
  */
 export function createAtomicDriver({flow,post,bridge,network,now=()=>Date.now(),fetcher=(...args)=>fetch(...args),publicRpc=PUBLIC_RPC[network]}){
+ const kind=flow.RECORD_KIND??'silo-atomic-xmr-sol-v1';   // a driver instance acts only on records of its own flow
+ const active=record=>record?.kind===kind&&!FINAL.has(record.status);
  const staged=new Set();
  const save=async record=>{await bridge.saveRecord(record);return record;};
 
@@ -86,7 +90,7 @@ export function createAtomicDriver({flow,post,bridge,network,now=()=>Date.now(),
 
  /** One pass of the loop. Returns the (possibly updated) record and a view for the panel. */
  async function tick(record){
-  if(!atomicRecordActive(record))return {record,phase:'final',confirmations:record.xmrConfirmations??null};
+  if(!active(record))return {record,phase:'final',confirmations:record.xmrConfirmations??null};
   let r=record;
   if(!r.refunder){                                      // the swap call never returned: nothing was locked for us as far as we know
    if(Math.floor(now()/1000)>r.quote.expiresAt){r=await save({...r,status:'done',result:'quote-expired'});return {record:r,phase:'final',confirmations:null};}
@@ -129,7 +133,7 @@ export function createAtomicDriver({flow,post,bridge,network,now=()=>Date.now(),
    const t=now(),last=r.claimAttemptAt??0;
    if(t-last>=CLAIM_RETRY_MS){
     // Inputs (blockhash, fee-payer balance) come from the independent view, not the server (H2).
-    const wire=flow.buildClaimTx(r,{blockhash:chain.blockhash,feePayerLamports:chain.feePayerLamports});
+    const wire=flow.buildClaimTx(r,{blockhash:chain.blockhash,feePayerLamports:chain.feePayerLamports,claimerTokenExists:chain.claimerTokenExists});
     r={...r,claimTx:wire,claimAttemptAt:t};
     await save(r);                                      // the signed bytes are on disk before they are sent
     // Fresh check after the awaited save: own clock and the independent chain clock, whichever is later (H2).
@@ -138,7 +142,7 @@ export function createAtomicDriver({flow,post,bridge,network,now=()=>Date.now(),
     // Independent broadcast FIRST and on every retry; the Silo server copy is best effort, time-bounded and
     // never awaited for any decision (H1). Landing is judged only from the independent view on later ticks.
     await directBroadcast(wire);
-    void withTimeout(post('claim',{tx:wire}),MAKER_CALL_TIMEOUT_MS).catch(()=>{});
+    void withTimeout(post('claim',r.asset==='usdc'?{tx:wire,asset:'usdc'}:{tx:wire}),MAKER_CALL_TIMEOUT_MS).catch(()=>{});
    }
    return {record:r,phase:'claiming',confirmations};
   }

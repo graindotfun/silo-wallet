@@ -20,6 +20,11 @@ export const SCAN_TIMEOUT_MS=120000;   // N1: a slow Monero scan never holds a d
 export const BRIDGE_CALL_TIMEOUT_MS=3000;   // F1: cancelScan / releaseScan are housekeeping and never delay a decision longer than this
 const FINAL=new Set(['done','rejected']);
 export const reverseRecordActive=record=>record?.kind===REVERSE_RECORD_KIND&&!FINAL.has(record.status);
+/** USDC -> XMR (bob-usdc-flow) records: the same driver runs them, one driver instance per flow. */
+// "Take my USDC back" exists only for the USDC test swap: a request flag on any other record (a real SOL -> XMR swap) is ignored.
+const USDC_REFUND_KIND='silo-atomic-usdc-xmr-v1';
+export const usdcReverseRecordActive=record=>record?.kind==='silo-atomic-usdc-xmr-v1'&&!FINAL.has(record.status);
+const NO_LOCK_CONFIRM_S=90;   // two empty reads this far apart before a restored record is "nothing was locked"
 const message=error=>error instanceof Error?error.message:'unknown';
 // The timer is cleared once the call settles, so a bounded call never keeps a timer (or a test process) alive.
 const withTimeout=(promise,ms)=>{let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),ms);})]).finally(()=>clearTimeout(timer));};
@@ -31,6 +36,8 @@ const withTimeout=(promise,ms)=>{let timer;return Promise.race([promise,new Prom
 export function createReverseDriver({flow,post,bridge,sign,network,now=()=>Date.now(),fetcher=(...args)=>fetch(...args),publicRpc=PUBLIC_RPC[network],scanTimeoutMs=SCAN_TIMEOUT_MS,bridgeCallTimeoutMs=BRIDGE_CALL_TIMEOUT_MS}){
  // H1: branch intent is monotonic. Attempts and the chosen branch survive reloads and a stale write from an older copy of the record:
  // every save carries forward what this driver or the stored copy already knows.
+ const kind=flow.REVERSE_RECORD_KIND??REVERSE_RECORD_KIND;   // a driver instance acts only on records of its own flow
+ const active=record=>record?.kind===kind&&!FINAL.has(record.status);
  const intent=new Map();
  const merge=record=>{
   const stored=(typeof bridge.records==='function'?bridge.records():[]).find(x=>x?.swapId===record.swapId);
@@ -126,17 +133,42 @@ export function createReverseDriver({flow,post,bridge,sign,network,now=()=>Date.
  const releaseScan=r=>{background(()=>bridge.releaseScan?.(flow.watchKeys(r)));};
  /** One pass. Returns the (possibly updated) record and a view for the panel. */
  async function tick(record){
-  if(!reverseRecordActive(record))return {record,phase:'final'};
+  if(!active(record))return {record,phase:'final'};
   // H1: decide on the merged record, so a stale copy never forgets an attempt or the chosen branch.
   let r=merge(record);
   if(!r.pda){
-   if(Math.floor(now()/1000)>r.quote.expiresAt){r=await save({...r,status:'done',result:'quote-expired'});return {record:r,phase:'final'};}
-   return {record:r,phase:'waiting-maker'};
+   // A record restored from a backup made before the registration was saved: the original device may have locked since, and
+   // even finished (the escrow account closed after a claim or a refund). The flow rebuilds the registration from the lock in
+   // this record's own escrow history when every term matches, and the chain read below then finds the outcome. Never final
+   // while the chain cannot be read; a mismatch keeps it open and signs nothing.
+   if(typeof flow.recoverRegistrationFromChain==='function'){
+    let found;
+    try{found=await flow.recoverRegistrationFromChain(r,rpc);}
+    catch(e){
+     if((flow.RESTORE_MISMATCH??[]).includes(message(e)))return {record:r,phase:'waiting-maker',reason:'restore-mismatch',notice:'The escrow on chain does not match this backup. Nothing is signed.'};
+     return {record:r,phase:'waiting-maker',notice:'Checking the Solana network. This retries by itself.'};
+    }
+    if(found)r=await save({...found,lockSeen:true,noLockSeenAt:null,lockAttemptAt:r.lockAttemptAt??found.lockedAt*1000});
+    else if(Math.floor(now()/1000)>r.quote.expiresAt){
+     // "Nothing was locked" only from two complete empty reads at least NO_LOCK_CONFIRM_S apart, both after the quote expired
+     // (a lock signed just before expiry has landed or died by then); one empty answer from a lagging RPC never ends a swap.
+     const t=Math.floor(now()/1000);
+     if(!Number.isSafeInteger(r.noLockSeenAt)||r.noLockSeenAt<=r.quote.expiresAt){r=await save({...r,noLockSeenAt:t});return {record:r,phase:'waiting-maker'};}
+     if(t-r.noLockSeenAt<NO_LOCK_CONFIRM_S)return {record:r,phase:'waiting-maker'};
+     r=await save({...r,status:'done',result:'quote-expired'});return {record:r,phase:'final'};
+    }
+    if(!r.pda)return {record:r,phase:'waiting-maker'};
+   }else{
+    if(Math.floor(now()/1000)>r.quote.expiresAt){r=await save({...r,status:'done',result:'quote-expired'});return {record:r,phase:'final'};}
+    return {record:r,phase:'waiting-maker'};
+   }
   }
   let chain;
   try{chain=await flow.readReverseChain(r,rpc);}
   catch{return {record:r,phase:idle(r),notice:'Checking the Solana network. This retries by itself.',reason:'public-rpc-unreachable'};}
   if((chain.historyCursor??null)!==(r.historyCursor??null))r=await save({...r,historyCursor:chain.historyCursor??null});
+  // Saved before the scan: the first view-only scan of a new joint address can take minutes, and "Take my USDC back" is offered from this flag.
+  if(chain.pda&&!r.lockSeen)r=await save({...r,lockSeen:true});
   // The user's own view-only scan (U2). A failed scan is not "nothing arrived": it only holds ready back.
   let xmr=null,scanned=false;
   // N1: after t1 the refund is open whatever the scan says, so no scan; the scan is time-bounded.
@@ -147,6 +179,8 @@ export function createReverseDriver({flow,post,bridge,sign,network,now=()=>Date.
    // "refund". Inside [t0 - ABORT_LEAD, t0 - MARGIN) the best result gives set-ready, so there the scan runs with its normal bound and the result decides.
    const best={atomic:String(r.quote.xmrAtomic),confirmations:Number.MAX_SAFE_INTEGER};
    let refundDue=false;try{refundDue=flow.nextReverseAction(r,chain,failed).action==='refund'&&flow.nextReverseAction(r,chain,best).action==='refund';}catch{refundDue=false;}
+   // The user asked for the refund and never signed ready: the refund below does not depend on the scan, so do not wait for it.
+   if(r.kind===USDC_REFUND_KIND&&r.userRefundRequested&&!(r.branch==='ready'||r.readyAttemptAt||r.readyAttempts?.length))refundDue=true;
    if(refundDue){xmr=failed;}
    else{
     try{xmr=await scanBounded(r);scanned=true;}catch{xmr=failed;}
@@ -158,8 +192,11 @@ export function createReverseDriver({flow,post,bridge,sign,network,now=()=>Date.
   if(r.lockAttemptAt&&!chain.pda&&!chain.outcome&&!r.lockSeen&&await lockProvenDead(r)){
    r=await save({...r,status:'done',result:'lock-not-landed'});return {record:r,phase:'stopped'};
   }
-  if(chain.pda&&!r.lockSeen)r=await save({...r,lockSeen:true});
-  const next=flow.nextReverseAction(r,chain,xmr);
+  let next=flow.nextReverseAction(r,chain,xmr);
+  // The user asked for the money back ("Take my USDC back"): in strict mode the refund is open while the escrow is not ready, and only this
+  // wallet can set ready. So it is honoured only on a non-ready escrow when no ready was ever signed by this record (H1 then holds trivially:
+  // nobody can claim, and revealing b only lets the maker recover its own XMR from the joint address).
+  if(r.kind===USDC_REFUND_KIND&&r.userRefundRequested&&chain.pda&&!chain.pda.ready&&!(r.branch==='ready'||r.readyAttemptAt||r.readyAttempts?.length)&&['wait','set-ready'].includes(next.action))next={action:'refund'};
   if(next.action==='lock-sol'){r=await step('lock',r,chain,'lockAttemptAt');return {record:r,phase:'locking'};}
   // H1: a refund may already have revealed b; ready after that would let the maker claim the SOL and take the XMR back.
   if(next.action==='set-ready'&&(r.branch==='refund'||r.refundAttemptAt))return {record:r,phase:'refunding',reason:'refund-branch-chosen'};
@@ -176,6 +213,13 @@ export function createReverseDriver({flow,post,bridge,sign,network,now=()=>Date.
     if(Array.isArray(hashes)&&hashes.length){r=await save({...r,xmrSweptTxids:hashes,claimSig:chain.outcome?.sig??null});return {record:r,phase:'sweeping'};}
     return {record:r,phase:'sweeping',notice:'Your XMR is not spendable yet. This retries by itself.'};
    }catch{return {record:r,phase:'sweeping',notice:'Moving your XMR did not finish. This retries by itself.'};}
+  }
+  // "Received" only once the sweep is in a block, when the bridge can tell (the USDC test engine). Until then the swap stays open
+  // and shows sent, waiting for a block; nothing is broadcast again (the txids are saved, and the sweep returns an earlier one).
+  if(next.action==='done'&&next.result==='xmr-received'&&r.xmrSweptTxids?.length&&typeof bridge.sweepConfirmations==='function'){
+   let c=null;try{c=await bridge.sweepConfirmations(r.xmrSweptTxids);}catch{c=null;}
+   if(!(c>=1))return {record:r,phase:'sent',sweepConfirmations:c,notice:c===0?'In the Monero pool, waiting for a block.':'Waiting for the Monero network to report this transaction.'};
+   r=await save({...r,xmrSweepConfirmedAt:now()});
   }
   if(next.action==='done'){releaseScan(r);r=await save({...r,status:'done',result:next.result});return {record:r,phase:r.result==='xmr-received'?'received':r.result==='sol-refunded'?'refunded':'stopped'};}
   if(next.reason==='await-maker-claim')return {record:r,phase:'await-claim'};

@@ -69,6 +69,22 @@ test('full path: lock once, wait for 10 confirmations, ready, then sweep after t
  v=await w.driver.tick(r);assert.equal(v.phase,'sweeping');assert.deepEqual(v.record.xmrSweptTxids,['sweep-tx']);
  v=await w.driver.tick(v.record);assert.equal(v.phase,'received');assert.equal(v.record.result,'xmr-received');
 });
+test('received only once the sweep is in a block; while it waits nothing is swept again, also after a reload',async()=>{
+ const w=world();let sweeps=0;const orig=w.W.bridge.sweepRecovery;w.W.bridge.sweepRecovery=async(...a)=>{sweeps++;return orig(...a);};
+ let conf=null;w.W.bridge.sweepConfirmations=async(ids)=>{assert.deepEqual(ids,['sweep-tx']);return conf;};
+ let r=await w.driver.start({quote:w.quote,owner:w.owner});let v=await w.driver.tick(r);
+ r=v.record;w.advance(40);v=await w.driver.tick(r);w.chain.escrow={A:w.quote.A,B:r.B,ready:false};r=v.record;w.advance(60);v=await w.driver.tick(r);
+ w.W.xmr={atomic:'50000000000',confirmations:10};r=v.record;w.advance(600);v=await w.driver.tick(r);
+ w.chain.escrow.ready=true;r=v.record;w.advance(60);v=await w.driver.tick(r);
+ w.chain.escrow=null;w.chain.history=[w.claimTx(toLE(w.a))];r=v.record;w.advance(60);
+ v=await w.driver.tick(r);assert.equal(v.phase,'sweeping');assert.equal(sweeps,1);
+ v=await w.driver.tick(v.record);assert.equal(v.phase,'sent');assert.notEqual(v.record.status,'done','unknown to the daemon yet: not received');
+ conf=0;v=await w.driver.tick(v.record);assert.equal(v.phase,'sent');assert.match(v.notice,/pool/);
+ const reloaded=w.fresh();v=await reloaded.tick(v.record);assert.equal(v.phase,'sent','after a reload it waits too');
+ assert.equal(sweeps,1,'one broadcast only');
+ conf=1;v=await reloaded.tick(v.record);assert.equal(v.phase,'received');assert.equal(v.record.result,'xmr-received');assert.ok(v.record.xmrSweepConfirmedAt);
+ assert.equal(sweeps,1);
+});
 test('U1: the maker never sends: an online page refunds after LOCK_WAIT; a failed Monero scan never counts as "nothing arrived"',async()=>{
  const w=world({scanFails:true});let r=await w.driver.start({quote:w.quote,owner:w.owner});
  let v=await w.driver.tick(r);r=v.record;w.chain.escrow={A:w.quote.A,B:r.B,ready:false};
