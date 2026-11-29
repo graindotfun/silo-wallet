@@ -5,6 +5,7 @@ Licences that apply to parts of this repository (full texts in LICENSES/):
 
 - Everything not listed below: GNU Affero General Public License v3.0 only (LICENSES/AGPL-3.0-only.txt, also LICENSE).
 - program/ (the Solana escrow program): MIT (LICENSES/MIT.txt), as declared in program/Cargo.toml.
+- token-program/ (the token escrow of the USDC test swap): MIT (LICENSES/MIT.txt), as declared in token-program/Cargo.toml.
 - vendor/bigint-buffer-js/: GNU General Public License v3.0 only (LICENSES/GPL-3.0-only.txt), as declared in its package.json.
   GPL-3.0 code may be combined with AGPL-3.0 code; the combined work as distributed is governed by the AGPL-3.0 section 13 terms.
 - web/ (the wallet web app): AGPL-3.0-only like the rest, except the parts listed here. web/package.json is recorded
