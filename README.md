@@ -75,7 +75,7 @@ not here (see "What is not here").
 | `lib/silo/atomic-swap/`, `atomic-driver.mjs`, `atomic-pending.mjs` | The client for the XMR to SOL atomic swap (this cut has the XMR to SOL direction only; `web/` has both directions) |
 | `lib/silo/release-gate.mjs` | The release gate: real funds stay locked unless release evidence matches the exact build |
 | `program/` | The Solana escrow program used by the atomic swap (protocol v2, the live bytes since 2026-11-10), with its tests |
-| `token-program/` | The token (SPL) escrow of the USDC / XMR **test** swap, devnet only, with its tests; no reproducible build yet |
+| `token-program/` | The token (SPL) escrow of the USDC / XMR **test** swap, devnet only, with its tests and a Docker build recipe (see its README) |
 | `components/` | The screens for unlock, backup and the atomic swap |
 | `tests/` | Tests that run on their own, with no network |
 | `web/` | The wallet web app at commit `b9463c7f`, the one https://silo.trading/app serves: screens, styles, browser code and 89 test files, the Monero and Zcash engine build scripts, and the swap maker code at the same commit (both swap directions). Files are unchanged from that commit except two comments (see `docs/VERIFY_APP.md`) |
