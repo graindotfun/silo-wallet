@@ -70,7 +70,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "139637051d03c32ba41d218ff1755d6690dc0b4a37797183adbc1f9c981f39a6",
+      "sha256": "3e4ea2c1039b6380ca89eafa4c83a49a19790235a19ecdda34594e183d4493a5",
       "source": null,
       "status": "new"
     },
@@ -5376,7 +5376,7 @@
     },
     {
       "path": "token-program/README.md",
-      "sha256": "cdb2366e89726439dc68a6e9237d7d4b105d5fa9ddfe3b68f4643a25702896e3",
+      "sha256": "b1d0d684fa1697771bc947204e33172fae6a0b05f35193b0568d0054c0df5c37",
       "status": "new"
     },
     {
