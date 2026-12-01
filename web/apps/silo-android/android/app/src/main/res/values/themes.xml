@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="silo_ground">#FFFFFF</color>
+    <style name="Theme.Silo" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/silo_ground</item>
+        <item name="android:statusBarColor">@color/silo_ground</item>
+        <item name="android:navigationBarColor">@color/silo_ground</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

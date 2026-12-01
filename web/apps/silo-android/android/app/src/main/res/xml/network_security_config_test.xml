@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TEST profile only (siloProfile=test): cleartext to the local test server on the emulator's loopback, reached through
+     `adb reverse tcp:5173 tcp:5173`. Every other host stays HTTPS-only, as in the prod profile. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false"><trust-anchors><certificates src="system" /></trust-anchors></base-config>
+    <domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">localhost</domain></domain-config>
+</network-security-config>

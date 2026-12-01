@@ -1,10 +1,14 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {useSiloBackupParts,prepareSiloBackupDownload,startSiloBackupDownload,SiloBackupExportStatus,type SiloBackupExport,type SiloBackupDownload,type SiloBackupZone} from './silo-backup-parts';
+import {useSiloBackupParts,prepareSiloBackupDownload,startSiloBackupSave,siloNativeSaveMessage,SiloBackupExportStatus,type SiloBackupExport,type SiloBackupDownload,type SiloBackupZone} from './silo-backup-parts';
 import {prepareOnePassphraseSwitch,verifySavedSwitchFile,commitOnePassphraseSwitch,siloInventoryDigest} from '@/lib/silo/one-passphrase-flow.mjs';
 import {siloPassphraseProblem} from '@/lib/silo/passphrase-strength.mjs';
 import {siloBackupFileName} from '@/lib/silo/unified-backup.mjs';
-import {listLegacyEnvelopes,removeLegacyEnvelopes} from '@/lib/silo/legacy-envelopes.mjs';
+import {listLegacyEnvelopes,removeLegacyEnvelopes,listLegacyEnvelopesNative} from '@/lib/silo/legacy-envelopes.mjs';
+import {siloNativeVaultWrap} from '@/lib/silo/native-vault-wrap.mjs';
+import {siloSaveReceiptApplies} from '@/lib/silo/backup-save-receipt.mjs';
+// Phone apps: the kept copies are wrapped by the device keystore, so they are listed through it (the web lists them as before).
+const listKept=async()=>{const wrap=siloNativeVaultWrap();return wrap?listLegacyEnvelopesNative(localStorage,wrap):listLegacyEnvelopes(localStorage);};
 import {defaultRevocation,openDeviceUnlockStore,removeDeviceUnlock} from '@/lib/silo/device-unlock.mjs';
 const NAMES:Record<SiloBackupZone,string>={solana:'Solana',evm:'Ethereum, Base and BNB',btc:'Bitcoin',xmr:'Monero'};
 type Prepared=Awaited<ReturnType<typeof prepareOnePassphraseSwitch>>;
@@ -18,10 +22,10 @@ export function SiloOnePassphrase(){
  const parts=useSiloBackupParts();
  const [step,setStep]=useState<Step>('intro'),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [current,setCurrent]=useState<Partial<Record<SiloBackupZone,string>>>({}),[fresh,setFresh]=useState(''),[again,setAgain]=useState(''),[understood,setUnderstood]=useState(false);
- const passes=useRef<Partial<Record<SiloBackupZone,string>>>({}),prepared=useRef<Prepared|null>(null),verified=useRef<{preparationId:string}|null>(null),generation=useRef(0),newPass=useRef(''),[saveLink,setSaveLink]=useState<SiloBackupDownload|null>(null),[exported,setExported]=useState<SiloBackupExport|null>(null);
- const [legacy,setLegacy]=useState(0),[deleteAck,setDeleteAck]=useState(false),mounted=useRef(true);
+ const passes=useRef<Partial<Record<SiloBackupZone,string>>>({}),prepared=useRef<Prepared|null>(null),pendingSave=useRef<{exportId:string;epoch:number;out:SiloBackupExport}|null>(null),verified=useRef<{preparationId:string}|null>(null),generation=useRef(0),newPass=useRef(''),[saveLink,setSaveLink]=useState<SiloBackupDownload|null>(null),[exported,setExported]=useState<SiloBackupExport|null>(null);
+ const [legacy,setLegacy]=useState(0),[legacyUnprotected,setLegacyUnprotected]=useState(false),[deleteAck,setDeleteAck]=useState(false),mounted=useRef(true);
  const snapshot=parts?.snapshot(),open=(snapshot?.open??[]) as SiloBackupZone[],locked=(snapshot?.locked??[]) as SiloBackupZone[];
- useEffect(()=>{mounted.current=true;try{setLegacy(listLegacyEnvelopes(localStorage).length);}catch{/* nothing kept or storage unavailable */}return()=>{mounted.current=false;prepared.current=null;newPass.current='';passes.current={};};},[]);
+ useEffect(()=>{mounted.current=true;if(siloNativeVaultWrap())void listKept().then(rows=>{if(mounted.current){setLegacy(rows.length);setLegacyUnprotected(rows.some(row=>(row as {unprotected?:boolean;unreadable?:boolean}).unprotected||(row as {unreadable?:boolean}).unreadable));}},()=>{/* nothing kept or storage unavailable */});else try{setLegacy(listLegacyEnvelopes(localStorage).length);}catch{/* nothing kept or storage unavailable */}return()=>{mounted.current=false;prepared.current=null;newPass.current='';passes.current={};};},[]);
  const weak=fresh?siloPassphraseProblem(fresh):'',mismatch=Boolean(again)&&again!==fresh;
  const canPrepare=open.length>0&&locked.length===0&&open.every(zone=>(current[zone]??'').length>=12)&&fresh.length>=12&&!weak&&again===fresh&&understood;
  function reset(message=''){generation.current++;verified.current=null;prepared.current=null;newPass.current='';passes.current={};setCurrent({});setFresh('');setAgain('');setUnderstood(false);setSaveLink(null);setExported(null);setError('');setNotice(message);setStep('intro');}
@@ -35,7 +39,10 @@ export function SiloOnePassphrase(){
    prepared.current=result;newPass.current=fresh;passes.current={...current};
    const file=result.file as Record<string,unknown>&{exportId:string};
    const out:SiloBackupExport={exportId:file.exportId,fileName:siloBackupFileName(file),file,zones:result.zones as SiloBackupZone[],excluded:[]};
-   setExported(out);setSaveLink(startSiloBackupDownload(prepareSiloBackupDownload(out)));setStep('save');
+   // Android app: "exported" only after the phone reports the file saved, for this preparation only (a new preparation or Cancel moves the generation).
+   // The file check in step 2 still guards the switch itself, whatever this says.
+   const receipt={exportId:out.exportId,epoch:mine};pendingSave.current={...receipt,out};
+   setSaveLink(startSiloBackupSave(prepareSiloBackupDownload(out),{saved:()=>{if(mounted.current&&siloSaveReceiptApplies(pendingSave.current,{exportId:receipt.exportId,epoch:generation.current})){pendingSave.current=null;setExported(out);}},failed:message=>{if(mounted.current&&siloSaveReceiptApplies(pendingSave.current,{exportId:receipt.exportId,epoch:generation.current}))setError(message);}}));setStep('save');
   }catch(problem){if(mounted.current&&mine===generation.current){setError(failure(problem,'Could not prepare the switch. Nothing was changed.'));setStep('form');}}
  }
  async function pickSaved(file:File|undefined){
@@ -65,7 +72,10 @@ export function SiloOnePassphrase(){
   }catch(problem){if(mounted.current){setError(failure(problem,'The switch stopped. Your wallets were put back as they were.'));setStep('ready');}}
  }
  function deleteOld(){
-  if(!deleteAck)return;try{const rows=listLegacyEnvelopes(localStorage);removeLegacyEnvelopes(localStorage,rows.map(row=>row.key));setLegacy(listLegacyEnvelopes(localStorage).length);setDeleteAck(false);setNotice('The old Solana and Ethereum copies were deleted from this browser.');}catch{setError('Could not delete the old copies. They are still kept.');}
+  if(!deleteAck)return;
+  // Phone apps: the same deletion over the keystore-wrapped rows (unreadable rows included, so they can be cleared too).
+  if(siloNativeVaultWrap()){void (async()=>{try{const rows=await listKept();removeLegacyEnvelopes(localStorage,rows.map(row=>row.key));const left=(await listKept()).length;if(!mounted.current)return;setLegacy(left);setDeleteAck(false);setNotice('The old Solana and Ethereum copies were deleted from this browser.');}catch{if(mounted.current)setError('Could not delete the old copies. They are still kept.');}})();return;}
+  try{const rows=listLegacyEnvelopes(localStorage);removeLegacyEnvelopes(localStorage,rows.map(row=>row.key));setLegacy(listLegacyEnvelopes(localStorage).length);setDeleteAck(false);setNotice('The old Solana and Ethereum copies were deleted from this browser.');}catch{setError('Could not delete the old copies. They are still kept.');}
  }
  return <div className="silo-setting-row" id="silo-one-passphrase"><div style={{flex:1,minWidth:0}}>
   <strong>Use one passphrase for every wallet</strong>
@@ -88,12 +98,13 @@ export function SiloOnePassphrase(){
   </>}
   {(step==='save'||step==='ready'||step==='switching')&&<>
    <p><strong>Step 1.</strong> Save the new backup file somewhere only you can reach, off this device. It opens with the new passphrase only.</p>
-   <SiloBackupExportStatus lastExport={exported} saveLink={saveLink} onSaved={()=>setSaveLink(null)}/>
+   <SiloBackupExportStatus lastExport={exported} saveLink={saveLink} onSaved={()=>setSaveLink(null)} onNativeResult={(result,download)=>{const pending=pendingSave.current;if(!pending||!siloSaveReceiptApplies(pending,{exportId:download.exportId,epoch:generation.current}))return;if(result.status!=='saved'){setError(siloNativeSaveMessage(result));return;}pendingSave.current=null;setExported(pending.out);setError('');}}/>
    <p style={{marginTop:16}}><strong>Step 2.</strong> Pick the file you saved, so Silo can prove it opens with the new passphrase. Nothing on this device changes before this check passes.</p>
    <label style={{display:'block'}}>Saved backup file<input type="file" accept="application/json,.json" style={control} disabled={step==='switching'} onChange={event=>{void pickSaved(event.target.files?.[0]);event.target.value='';}}/></label>
    <p style={{marginTop:16}}><strong>Step 3.</strong> Switch this device. Your current copies are kept, and if anything fails every wallet is put back.</p>
    <div className="exposure-actions"><button type="button" className="silo-primary" style={control} disabled={step!=='ready'} onClick={()=>void commit()}>{step==='switching'?'Switching…':'Switch this device'}</button><button type="button" style={control} disabled={step==='switching'} onClick={()=>reset('Cancelled. Nothing on this device was changed.')}>Cancel</button></div>
   </>}
+  {legacy>0&&legacyUnprotected&&<p role="status" className="exposure-note" style={{marginTop:24}}>Some of these old copies are not protected by this phone&apos;s keystore (or can no longer be opened by it). They stay as they were; protection is tried again every time this screen opens.</p>}
   {legacy>0&&<div style={{marginTop:24}}><p className="exposure-note">Old copies of your Solana and Ethereum wallets (their previous passphrases) are still kept in this browser. Monero keeps its previous copy in its own archive. Your old passphrases still open these old copies until you delete them. Delete them once you have restored from the new file at least once.</p>
    <label style={{display:'flex',gap:8,alignItems:'flex-start',minHeight:44}}><input type="checkbox" checked={deleteAck} onChange={event=>setDeleteAck(event.target.checked)} style={{width:24,height:24,flex:'none'}}/><span>I have the new backup file and I know its passphrase.</span></label>
    <div className="exposure-actions"><button type="button" style={control} disabled={!deleteAck} onClick={deleteOld}>Delete the old copies</button></div></div>}

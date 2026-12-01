@@ -5,7 +5,8 @@ import {SiloAddressText} from './silo-address-text';
 import {SILO_CONTACT_CHAINS,SILO_CONTACT_CHAIN_NAMES,SILO_CONTACTS_KEY,addSiloContact,mergeSiloContacts,readSiloContacts,removeSiloContact,renameSiloContact,siloContactAddress,siloContactCheck,siloContactsForChain,writeSiloContacts} from '@/lib/silo/contacts.mjs';
 import {attachSiloContacts,openSiloBackupContacts,siloBackupHasContacts} from '@/lib/silo/contacts-backup.mjs';
 import {isSiloUnifiedBackup,siloBackupExportId,siloBackupFileName} from '@/lib/silo/unified-backup.mjs';
-import {prepareSiloBackupDownload,startSiloBackupDownload,type SiloBackupDownload,type SiloBackupExport} from './silo-backup-parts';
+import {prepareSiloBackupDownload,startSiloBackupSave,siloNativeSave,siloNativeSaveMessage,type SiloBackupDownload,type SiloBackupExport} from './silo-backup-parts';
+import {siloSaveReceiptApplies} from '@/lib/silo/backup-save-receipt.mjs';
 
 /** The address book. Everything lives in this browser (localStorage); no request is made and nothing is reported anywhere.
  * A saved address is only ever put into a Send field when the person taps it. */
@@ -65,6 +66,8 @@ export function SiloContactAssist({chain,value,onPick,disabled=false}:{chain:Sil
 
 /** Settings page: add, rename, delete, and bring contacts back from a backup file (merge or replace). */
 export function SiloAddressBook(){
+ // Android app: the new file counts as written only after the phone reports it saved; each file is its own receipt (a later one replaces it).
+ const pendingSave=useRef<{exportId:string;epoch:number;done:()=>void}|null>(null),saveEpoch=useRef(0);
  const {contacts,ok,dropped,commit}=useSiloContacts();
  const [chain,setChain]=useState<SiloContactChain>('solana'),[name,setName]=useState(''),[address,setAddress]=useState(''),[error,setError]=useState(''),[note,setNote]=useState('');
  const [editing,setEditing]=useState<string|null>(null),[draft,setDraft]=useState(''),[confirmDelete,setConfirmDelete]=useState<string|null>(null);
@@ -83,7 +86,8 @@ export function SiloAddressBook(){
   try{
    const sealed=await attachSiloContacts(target,contacts,targetPass) as Record<string,unknown>;const file={...sealed,exportId:siloBackupExportId()} as Record<string,unknown>&{exportId:string};
    const exported={exportId:file.exportId,fileName:siloBackupFileName(file),file,zones:[],excluded:[]} as unknown as SiloBackupExport;
-   setLink(startSiloBackupDownload(prepareSiloBackupDownload(exported)));setNote('Done. Your contacts are sealed inside the new copy of the file. Keep it with your other backups.');setTarget(null);setTargetPass('');setTargetPass2('');
+   const receipt={exportId:exported.exportId,epoch:++saveEpoch.current},done=()=>{pendingSave.current=null;setNote('Done. Your contacts are sealed inside the new copy of the file. Keep it with your other backups.');setTarget(null);setTargetPass('');setTargetPass2('');setError('');};pendingSave.current={...receipt,done};
+   setLink(startSiloBackupSave(prepareSiloBackupDownload(exported),{saved:()=>{if(siloSaveReceiptApplies(pendingSave.current,receipt))done();},failed:message=>{if(siloSaveReceiptApplies(pendingSave.current,receipt))setError(message);}}));
   }catch(failure){setError(say(failure));}finally{setSaving(false);}
  }
  function chooseTarget(picked:File|undefined){
@@ -122,7 +126,7 @@ export function SiloAddressBook(){
    <label className="silo-file">Choose combined backup file<input type="file" accept="application/json,.json" onChange={event=>{chooseTarget(event.target.files?.[0]);event.target.value='';}}/></label>
    {target!==null&&<div className="silo-contact-form"><label>Passphrase<input type="password" value={targetPass} autoComplete="current-password" onChange={event=>setTargetPass(event.target.value)}/></label><label>Type it again<input type="password" value={targetPass2} autoComplete="off" onChange={event=>setTargetPass2(event.target.value)}/></label>
     <button type="button" className="silo-primary" disabled={saving||contacts.length===0||targetPass.length<12||targetPass!==targetPass2} onClick={()=>void addToFile()}>{saving?<span role="status"><span className="silo-wait-dot" aria-hidden="true"/>Sealing…</span>:'Add contacts to a copy of this file'}</button>{contacts.length===0&&<p className="silo-fine">Save a contact first.</p>}</div>}
-   {link&&<a className="silo-save-link" href={link.url} download={link.fileName}>Save the file again</a>}
+   {link&&<a className="silo-save-link" href={link.url} download={link.fileName} data-silo-native-save={siloNativeSave()?'page':undefined} onClick={event=>{const native=siloNativeSave();if(!native)return;event.preventDefault();const clicked=link,receipt={exportId:clicked.exportId,epoch:saveEpoch.current};void native.save(clicked.url,clicked.fileName).then(result=>{const pending=pendingSave.current;if(!pending||!siloSaveReceiptApplies(pending,receipt))return;if(result.status==='saved')pending.done();else setError(siloNativeSaveMessage(result));});}}>Save the file again</a>}
   </details>
   <details className="silo-review"><summary>Bring contacts back from a backup file</summary>
    <p className="silo-fine">Use a combined backup exported from this address book. The contacts open with the passphrase of the wallet that exported the file.</p>
