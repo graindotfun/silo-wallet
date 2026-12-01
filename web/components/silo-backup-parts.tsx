@@ -96,6 +96,26 @@ export function startSiloBackupDownload(download:SiloBackupDownload):SiloBackupD
  if(!activation||activation.isActive!==true)return {...download,autoStarted:false};
  const link=document.createElement('a');link.href=download.url;link.download=download.fileName;link.click();return {...download,autoStarted:true};
 }
+/** Silo Android app only: the shell's native "save as" (apps/silo-android shell.js, SiloFileSave.kt). It answers per save with
+ * 'saved' only after the file was written where the person chose and read back identical. Absent in every web browser. */
+export type SiloNativeSaveResult={status:'saved'|'cancelled'|'busy'|'failed';reason:string};
+type SiloNativeSave={version:1;save(url:string,name:string):Promise<SiloNativeSaveResult>};
+export function siloNativeSave():SiloNativeSave|null{const api=(globalThis as {__SILO_NATIVE_SAVE__?:SiloNativeSave}).__SILO_NATIVE_SAVE__;return api&&api.version===1&&typeof api.save==='function'?api:null;}
+export function siloNativeSaveMessage(result:SiloNativeSaveResult){
+ if(result.status==='cancelled')return 'The backup file was not saved: no place was picked. Save it with the link below.';
+ if(result.status==='busy')return 'Another file is still being saved. Wait for it to finish, then use the link below.';
+ if(result.reason==='too-large')return 'This backup file is too large to save from the app.';
+ return 'The backup file could not be saved on this device. Try the link below again.';
+}
+/** Starts saving a prepared backup. In a web browser this is startSiloBackupDownload and `saved` runs at once, exactly as before.
+ * In the Silo Android app the native save starts right away (it needs no click activation) and `saved` runs only after the app
+ * reports the file written; any other outcome calls `failed` with a message and the export is not marked done. */
+export function startSiloBackupSave(download:SiloBackupDownload,{saved,failed}:{saved:()=>void;failed:(message:string)=>void}):SiloBackupDownload{
+ const native=siloNativeSave();
+ if(!native){const started=startSiloBackupDownload(download);saved();return started;}
+ void native.save(download.url,download.fileName).then(result=>{if(result.status==='saved')saved();else failed(siloNativeSaveMessage(result));},()=>failed(siloNativeSaveMessage({status:'failed',reason:'page'})));
+ return {...download,autoStarted:true};
+}
 /** What an export contained, for the status line under the button. Names any wallet that exists here but was left out. */
 export function describeSiloBackupExport(exported:SiloBackupExport){
  const names:Record<SiloBackupZone,string>={solana:'Solana',evm:'Ethereum, Base and BNB',btc:'Bitcoin',xmr:'Monero'};
@@ -104,10 +124,12 @@ export function describeSiloBackupExport(exported:SiloBackupExport){
 }
 /** The export status and the link that saves the prepared file: the only way to save when no download started, and a way
  * to save a copy again after one did. */
-export function SiloBackupExportStatus({lastExport,saveLink,onSaved}:{lastExport:SiloBackupExport|null;saveLink:SiloBackupDownload|null;onSaved:()=>void}){
+export function SiloBackupExportStatus({lastExport,saveLink,onSaved,onNativeResult}:{lastExport:SiloBackupExport|null;saveLink:SiloBackupDownload|null;onSaved:()=>void;onNativeResult?:(result:SiloNativeSaveResult,download:SiloBackupDownload)=>void}){
  const [expired,setExpired]=useState(false);
+ // Android app: a save result arrives later; it clears the link only if that link is still the one shown, and names the export it was for.
+ const shown=useRef(saveLink);useEffect(()=>{shown.current=saveLink;},[saveLink]);
  // The link and its URL live exactly as long as each other: expiry (or a new export, or unmount) revokes the URL and the link says so.
  // eslint-disable-next-line react-hooks/set-state-in-effect -- the expiry is a timer on the link's own deadline
  useEffect(()=>{setExpired(false);if(!saveLink)return;const url=saveLink.url;const timer=setTimeout(()=>{setExpired(true);URL.revokeObjectURL(url);},Math.max(0,saveLink.expiresAt-Date.now()));return()=>{clearTimeout(timer);URL.revokeObjectURL(url);};},[saveLink]);
- return <>{lastExport&&<span role="status" className="exposure-note">{describeSiloBackupExport(lastExport)}</span>}{saveLink&&!expired&&<a className="silo-save-link" href={saveLink.url} download={saveLink.fileName} data-auto-started={saveLink.autoStarted?'true':'false'} data-expires-at={saveLink.expiresAt} onClick={()=>setTimeout(onSaved,0)}>{saveLink.autoStarted?'Save a copy again':'Save backup file'}</a>}{saveLink&&!expired&&!saveLink.autoStarted&&<span className="exposure-note">The download did not start by itself; use the link.</span>}{saveLink&&expired&&<span className="exposure-note" role="status" data-save-link-expired="true">The link to this file expired{saveLink.autoStarted?'':' before it was saved'}; export again for a fresh file.</span>}</>;
+ return <>{lastExport&&<span role="status" className="exposure-note">{describeSiloBackupExport(lastExport)}</span>}{saveLink&&!expired&&<a className="silo-save-link" href={saveLink.url} download={saveLink.fileName} data-auto-started={saveLink.autoStarted?'true':'false'} data-expires-at={saveLink.expiresAt} data-silo-native-save={siloNativeSave()?'page':undefined} onClick={event=>{const native=siloNativeSave();if(!native){setTimeout(onSaved,0);return;}event.preventDefault();const clicked=saveLink;void native.save(clicked.url,clicked.fileName).then(result=>{if(result.status==='saved'&&shown.current?.exportId===clicked.exportId)onSaved();onNativeResult?.(result,clicked);});}}>{saveLink.autoStarted?'Save a copy again':'Save backup file'}</a>}{saveLink&&!expired&&!saveLink.autoStarted&&<span className="exposure-note">The download did not start by itself; use the link.</span>}{saveLink&&expired&&<span className="exposure-note" role="status" data-save-link-expired="true">The link to this file expired{saveLink.autoStarted?'':' before it was saved'}; export again for a fresh file.</span>}</>;
 }

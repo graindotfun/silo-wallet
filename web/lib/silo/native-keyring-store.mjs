@@ -1,6 +1,8 @@
+import { siloNativeVaultWrap, sameStoredRecord, isNativeWrapped, SILO_NATIVE_WRAP_SCOPE } from './native-vault-wrap.mjs';
 /** Ciphertext-only, distinct from the Monero vault and account prototype. Same-origin
- * Web Locks excludes cooperating tabs; it is not a hardware/key revocation boundary. */
-export async function openNativeKeyringStore(chain, { factory = globalThis.indexedDB, locks = globalThis.navigator?.locks, network = 'mainnet' } = {}) {
+ * Web Locks excludes cooperating tabs; it is not a hardware/key revocation boundary.
+ * `wrap` exists only inside the Silo phone apps (lib/silo/native-vault-wrap.mjs); without it this store is exactly the web store. */
+export async function openNativeKeyringStore(chain, { factory = globalThis.indexedDB, locks = globalThis.navigator?.locks, network = 'mainnet', wrap = siloNativeVaultWrap() } = {}) {
   if (chain === 'btc' ? !['mainnet', 'testnet', 'signet'].includes(network) : network !== 'mainnet' && !(network === 'devnet' && chain === 'solana')) throw Error('Unsupported native wallet network.');
   if (!['solana', 'evm', 'btc'].includes(chain) || !factory || !locks?.request) throw Error('Native wallet storage and exclusive tab locking are required.');
   // Bitcoin has one slot PER NETWORK (its own database and its own lock), so a mainnet wallet and a test wallet can never share or overwrite state.
@@ -47,7 +49,7 @@ export async function openNativeKeyringStore(chain, { factory = globalThis.index
         || envelope.kdf !== 'PBKDF2-SHA256' || envelope.iterations !== 600000 || envelope.cipher !== 'AES-256-GCM'
         || typeof envelope.address !== 'string' || envelope.address.length > 64
         || !/^[0-9a-f]{32}$/.test(envelope.salt) || !/^[0-9a-f]{24}$/.test(envelope.iv) || !/^[0-9a-f]{96}$/.test(envelope.ciphertext));
-  return {
+  const store = {
     get closed() { return closed; }, read: () => transact('readonly'),
     create: envelope => {
       if (invalid(envelope)) return Promise.reject(Error('Only an encrypted native wallet envelope may be stored.'));
@@ -71,4 +73,54 @@ export async function openNativeKeyringStore(chain, { factory = globalThis.index
     close,
     onClose(listener) { if (closed) listener(); else listeners.add(listener); },
   };
+  if (!wrap) return store;
+  /* Phone apps only: the same store with every stored envelope wrapped by the device keystore (see lib/silo/native-vault-wrap.mjs).
+   * Validation runs on the envelope itself, before wrapping. Every mutation (create, replace, remove) is a strict-durability transaction
+   * and resolves only after it committed; create/replace also need the native wrap verified first. Any failure rejects and leaves the stored
+   * wallet as it was. A record that cannot be unwrapped throws on read (never "no wallet"), so create still refuses to overwrite it.
+   * occupancy() never opens the record (shape plus one small native check of the first part), so the typed removal can clear an
+   * 'unreadable' slot. An older unwrapped record is 'unwrapped' there; the read that unlocks it rewrites it wrapped in place, only while it
+   * is still the same record, and sets `protection` ('protected', or 'unprotected' when that failed and the record was kept).
+   * remove() needs no unwrap. */
+  const name = `silo-native-keyring-v1-${slot}/vault/wallet`;
+  const strict = (decide, failure = 'Native wallet storage failed.') => new Promise((resolve, reject) => {
+    if (closed) { reject(Error('Native wallet store is closed.')); return; }
+    let result; const tx = database.transaction('vault', 'readwrite', { durability: 'strict' }), vault = tx.objectStore('vault'), request = vault.get('wallet');
+    request.onsuccess = () => { result = decide(request.result ?? null, vault, tx); };
+    tx.oncomplete = () => resolve(result); tx.onabort = tx.onerror = () => reject(Error(failure));
+  });
+  const swap = (expected, record) => strict((current, vault, tx) => { if (sameStoredRecord(current, expected)) { vault.put(record, 'wallet'); return true; } tx.abort(); return false; });
+  const migrate = stored => wrap.serial(async () => swap(stored, await wrap.seal(name, stored))).then(Boolean, () => false);
+  store.protection = null;
+  store.read = async () => {
+    const stored = await transact('readonly'), value = await wrap.open(name, stored);
+    if (value && value === stored) store.protection = await migrate(stored) ? 'protected' : 'unprotected';
+    else if (value) store.protection = 'protected';
+    return value;
+  };
+  /** 'empty' | 'stored' (wrapped, first part opens) | 'unwrapped' (older record; migrated by the read that unlocks it) | 'unreadable'.
+   * Metadata and one small native call only; never the passphrase. */
+  store.occupancy = async () => {
+    const stored = await transact('readonly');
+    if (!stored) return 'empty';
+    if (isNativeWrapped(stored) || stored.scope === SILO_NATIVE_WRAP_SCOPE) return await wrap.probe(name, stored) ? 'stored' : 'unreadable';
+    return 'unwrapped';
+  };
+  store.create = envelope => {
+    if (invalid(envelope)) return Promise.reject(Error('Only an encrypted native wallet envelope may be stored.'));
+    const pinned = structuredClone(envelope);
+    return wrap.serial(async () => { const record = await wrap.seal(name, pinned); return strict((current, vault) => { if (current) return false; vault.add(record, 'wallet'); return true; }); });
+  };
+  store.replace = envelope => {
+    if (closed) return Promise.reject(Error('Native wallet store is closed.'));
+    if (invalid(envelope)) return Promise.reject(Error('Only an encrypted native wallet envelope may be stored.'));
+    const pinned = structuredClone(envelope);
+    return wrap.serial(async () => {
+      const stored = await transact('readonly'), current = await wrap.open(name, stored);
+      if (!current || current.address !== pinned.address) throw Error('Native wallet storage failed.');
+      return swap(stored, await wrap.seal(name, pinned));
+    });
+  };
+  store.remove = () => wrap.serial(() => strict((current, vault) => { vault.delete('wallet'); return true; }));
+  return store;
 }

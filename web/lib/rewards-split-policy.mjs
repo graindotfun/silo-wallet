@@ -1,12 +1,10 @@
-import {nativeMarketHeld} from './rewards-first-smart-round.mjs';
 /** Source-pinned future split. Never migrates or edits an existing source/credit. */
 export const REWARDS_SPLIT_V2='wxmr-holders-v2-50-15-35';
 export const FUTURE_REWARDS_SPLIT=Object.freeze({holdersBps:5000,grainBurnBps:1500,grainpadBps:3500});
 export const PUBLISHED_REWARDS_SPLIT=Object.freeze({...FUTURE_REWARDS_SPLIT,version:REWARDS_SPLIT_V2,executionScope:'payments-only',historicalEntitlements:'original-frozen-split'});
-/** The connected smart producer remains behind the source hold.
+/** No source-approved volume/cumulative-impact execution producer exists yet.
  * Restarting a healthy payer can never implicitly authorize another market sale. */
 export function paymentsOnlyExecution(config){
- if(config?.executionScope==='smart-market'){if(nativeMarketHeld(config.marketExecution?.collector)||config.marketExecution?.state!=='live')throw Error('Smart market requires reviewed source GO and a live isolated controller.');return false;}
  if(config?.executionScope!=null&&config.executionScope!=='payments-only')throw Error('Market execution stays held; only payments-only is source-approved.');
  return true;
 }

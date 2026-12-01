@@ -1,0 +1,157 @@
+{
+ "capturedAt": "2026-12-01T13:00:22.305Z",
+ "source": "https://silo.trading/app",
+ "props": {
+  "paymentAuthority": "local-beta",
+  "accountNewWalletEnabled": false,
+  "accountEnabled": false,
+  "configuration": {
+   "flags": {
+    "fieldScan": false,
+    "silo": true,
+    "xmr": true,
+    "zec": false
+   },
+   "mode": "mainnet",
+   "btc": {
+    "enabled": false,
+    "sendEnabled": false,
+    "network": "signet",
+    "capSats": 100000,
+    "heldReason": ""
+   },
+   "solana": {
+    "network": "mainnet-beta",
+    "activityEnabled": true,
+    "transfersEnabled": true
+   },
+   "devnetTrading": {
+    "enabled": false
+   },
+   "getXmr": {
+    "enabled": false
+   },
+   "swap": {
+    "quotesEnabled": false,
+    "feeBps": 100,
+    "executionEnabled": false,
+    "privateTrial": false,
+    "trialState": "held-review",
+    "trialSlippageBps": 100,
+    "executionMode": "referral-order",
+    "feeCollectionEnabled": false,
+    "executionReasons": [
+     "The source-controlled Jupiter route policy has not been accepted.",
+     "Independent swap execution review and report hash are required.",
+     "Swap execution has not been explicitly enabled and accepted.",
+     "Swap fee collection requires separate approval.",
+     "The reviewed provider and fee account must be configured."
+    ]
+   },
+   "crosschain": {
+    "provider": "changenow",
+    "executionEnabled": false,
+    "executionReasons": [
+     "Conversion through an outside exchange is not offered in the app."
+    ],
+    "grainFee": {
+     "feeBps": 0,
+     "collecting": false,
+     "destination": "split",
+     "burnShareBps": 5000,
+     "perksEnabled": false,
+     "mint": "FCN2KLyUGT9EddKf8MZYjPce8CWxUid7nWpAx9ograin",
+     "thresholdGrain": 1000000,
+     "thresholdRaw": "1000000000000"
+    }
+   },
+   "atomic": {
+    "executionEnabled": true,
+    "executionReasons": [],
+    "solXmrEnabled": true,
+    "network": "mainnet",
+    "programId": "7nu5ZGNAu8LbRFR5iSyAtNxRGyGqjtQ8Z9qzFqemZKuS",
+    "capXmr": "0.05"
+   },
+   "release": {
+    "ready": true,
+    "reasons": [],
+    "warnings": [
+     "Independent security audit deferred by owner decision (2026-10-21); this beta is not externally audited."
+    ],
+    "auditDeferred": true
+   },
+   "trialRelease": {
+    "scope": "sol-usdc-owner-trial-v1",
+    "ready": false,
+    "metadataChecksPassed": false,
+    "issuerConfigured": true,
+    "reasons": [
+     "The owner-only SOL/USDC profile is not prepared.",
+     "The exact private trial review packet is missing."
+    ],
+    "nativeReleaseAccepted": false,
+    "publicReleaseAccepted": false,
+    "fundedAcceptance": false,
+    "slippageBps": null
+   },
+   "beta": {
+    "closed": true,
+    "open": true,
+    "paused": false,
+    "caps": {
+     "sol": "1000000",
+     "xmr": "1000000",
+     "solLamports": "1000000000000000",
+     "xmrAtomic": "1000000000000000000"
+    },
+    "auditDeferred": true,
+    "notice": "Beta, not externally audited. Use small amounts."
+   },
+   "reviewedOrigin": "https://silo.trading",
+   "xmrNode": "https://xmr-node.grainpad.fun",
+   "zecNode": "",
+   "nativeAllowed": true
+  },
+  "launchpad": "https://grainpad.fun",
+  "evmChains": [
+   {
+    "chainId": 1,
+    "name": "Ethereum",
+    "symbol": "ETH",
+    "enabled": true,
+    "configured": true,
+    "send": true,
+    "redundant": false
+   },
+   {
+    "chainId": 56,
+    "name": "BNB Smart Chain",
+    "symbol": "BNB",
+    "enabled": true,
+    "configured": true,
+    "send": true,
+    "redundant": false
+   },
+   {
+    "chainId": 4663,
+    "name": "Robinhood Chain",
+    "symbol": "ETH",
+    "enabled": true,
+    "configured": false,
+    "send": false,
+    "redundant": false
+   },
+   {
+    "chainId": 8453,
+    "name": "Base",
+    "symbol": "ETH",
+    "enabled": true,
+    "configured": true,
+    "send": true,
+    "redundant": false
+   }
+  ],
+  "previewEnabled": false
+ }
+}

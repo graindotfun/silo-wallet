@@ -3,6 +3,7 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Delete,Grid3x3,Keyboard} from 'lucide-react';
 import {PAD_KEYS,PAD_MODE_KEY,padEdit,padModeFor,padPaste,padRefusal} from '@/lib/silo/amount-pad.mjs';
+import {siloPasteText} from '@/lib/silo/paste-text.mjs';
 
 /** Silo's own number pad for amount fields (5 Nov 2026, the r8 art direction: silo-send.html, silo-swap.html, amount.js).
  * Mounted once in the wallet; it serves every input marked data-amount-pad (data-decimals = the coin's decimals, data-symbol = its
@@ -110,7 +111,7 @@ export function SiloAmountPad(){
  };
  const paste=async()=>{
   const input=target();if(!input)return;let text='';
-  try{text=await navigator.clipboard.readText();}catch{setNote('Paste is not available here. Hold the field to paste.');return;}
+  try{text=await siloPasteText();}catch{setNote('Paste is not available here. Hold the field to paste.');return;}
   const result=padPaste(text,decimalsOf(input)) as {value?:string;refused?:string};if(result.refused){setNote(padRefusal(result.refused,decimalsOf(input),symbolOf(input)));return;}
   setNote('');writeField(input,result.value!);requestAnimationFrame(()=>{try{input.setSelectionRange(result.value!.length,result.value!.length);}catch{/* no selection */}});announce(input,result.value!);
  };
@@ -131,13 +132,13 @@ export function SiloAmountPad(){
     onClick={()=>{if(!hold.current.held)press(key);hold.current.held=false;}}>{key==='del'?<Delete size={24} aria-hidden="true"/>:key==='.'?'.':key}</button>)}</div>;
  return <>
   {slot&&createPortal(<div className="silo-pad is-inline" role="group" aria-label="Number pad" onMouseDown={keep}>{note&&<p className="silo-pad-note" aria-live="polite">{note}</p>}{keys}</div>,slot)}
-  {slot&&inline?.paste&&createPortal(<button type="button" className="silo-pad-paste" onPointerDown={keep} onMouseDown={keep} onClick={()=>void paste()}>Paste</button>,inline.paste)}
+  {slot&&inline?.paste&&createPortal(<button type="button" data-silo-paste="" className="silo-pad-paste" onPointerDown={keep} onMouseDown={keep} onClick={()=>void paste()}>Paste</button>,inline.paste)}
   {slot&&inline?.kbd&&createPortal(<button type="button" className="silo-pad-kbd" onPointerDown={keep} onMouseDown={keep} onClick={toKeyboard} aria-label="Type with the keyboard"><Keyboard size={22} aria-hidden="true"/></button>,inline.kbd)}
   <p className="sr-only" role="status" aria-live="polite">{said}</p>
   {switchAt&&<button type="button" className="silo-pad-switch" style={{top:switchAt.top,left:switchAt.left}} onPointerDown={keep} onMouseDown={keep} onClick={toPad} aria-label="Use the number pad"><Grid3x3 size={20} aria-hidden="true"/></button>}
   {open&&<div ref={dock} className="silo-pad" role="group" aria-label="Number pad" onMouseDown={keep} onPointerDownCapture={()=>{touched.current=performance.now();}}>
    <div className="silo-pad-bar">
-    <button type="button" onPointerDown={keep} onClick={()=>void paste()}>Paste</button>
+    <button type="button" data-silo-paste="" onPointerDown={keep} onClick={()=>void paste()}>Paste</button>
     <span className="silo-pad-note" aria-live="polite">{note}</span>
     <button type="button" onPointerDown={keep} onClick={toKeyboard} aria-label="Type with the keyboard"><Keyboard size={20} aria-hidden="true"/></button>
     <button type="button" className="silo-pad-done" onPointerDown={keep} onClick={done}>Done</button>

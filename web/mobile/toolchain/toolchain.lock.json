@@ -1,0 +1,42 @@
+{
+ "format": 1,
+ "note": "Pinned Android build toolchain. install.sh downloads each archive from its official source and refuses any checksum mismatch.",
+ "archives": {
+  "jdk": {
+   "name": "Eclipse Temurin 17.0.20.1+1 (aarch64 macOS)",
+   "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20.1%2B1/OpenJDK17U-jdk_aarch64_mac_hotspot_17.0.20.1_1.tar.gz",
+   "sha256": "196d13ba5f10414bef7f6a05a9b3f00edacb18ebacef2b99485db9e2ee18f0e8",
+   "bytes": 185851019
+  },
+  "gradle": {
+   "name": "Gradle 8.10.2",
+   "url": "https://services.gradle.org/distributions/gradle-8.10.2-bin.zip",
+   "sha256": "31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26",
+   "bytes": 136715430
+  },
+  "cmdlineTools": {
+   "name": "Android SDK command-line tools 16111833 (arm64 macOS)",
+   "url": "https://dl.google.com/android/repository/commandlinetools-mac_arm64-16111833_latest.zip",
+   "sha1": "ad03dc49bfacfd52c110b14104ea548b8a07e830",
+   "bytes": 155384151
+  }
+ },
+ "sdkPackages": [
+  "platform-tools",
+  "platforms;android-35",
+  "build-tools;35.0.0",
+  "emulator",
+  "system-images;android-35;google_apis;arm64-v8a"
+ ],
+ "gradlePlugins": {
+  "androidGradlePlugin": "8.7.2",
+  "kotlin": "2.0.21"
+ },
+ "licenses": "The Android SDK License Agreement must be accepted by the person installing: set SILO_ACCEPT_ANDROID_SDK_LICENSE=yes.",
+ "ios": {
+  "xcode": "26.6",
+  "simulatorRuntime": "iOS 26.5",
+  "xcodegen": "2.46.0 (Homebrew: brew install xcodegen)",
+  "note": "The iOS project file is generated from mobile/ios/project.yml and is not committed. Simulator runtimes are installed with `xcodebuild -downloadPlatform iOS` (an Apple download, performed by the person installing)."
+ }
+}

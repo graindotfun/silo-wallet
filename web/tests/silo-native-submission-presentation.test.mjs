@@ -13,3 +13,20 @@ test('display identifier rejects blanks and control characters but preserves bou
 
 test('old display draft cannot inherit a later identical-review payment after reconciliation',async()=>{const j=paymentJournal();const old=j.draft(review,async()=> 'old-wire',async()=> 'old-id');await old.submit(old.consent,async()=>{});assert.equal(old.returnedIdentifier,'old-id');await j.reconcile(async()=>true,async()=>{});const next=j.draft(review,async()=> 'next-wire',async()=> 'next-id');await next.submit(next.consent,async()=>{});assert.equal(old.returnedIdentifier,null);assert.deepEqual(old.submissionEvidence,{attempted:false,returnedIdentifier:null});assert.equal(next.returnedIdentifier,'next-id');assert.deepEqual(next.submissionEvidence,{attempted:true,returnedIdentifier:'next-id'});const status={confirmations:10,target:10,status:'confirmed'};assert.equal(present(old,{fresh:true,status}).checkedInclusion,false);assert.equal(present(next,{fresh:true,status}).checkedInclusion,true);assert.equal(j.snapshot().receipt,'next-id');});
 test('revision-invalidated display evidence also stays isolated after explicit failed release',async()=>{const j=paymentJournal(),old=j.draft(review,async()=> 'old-wire',async()=> 'old-id');await old.submit(old.consent,async()=>{});await j.reconcile(async()=> 'failed',async()=>{});await j.release(async()=> 'failed',async()=>{});const next=j.draft(review,async()=> 'next-wire',async()=> 'next-id');await next.submit(next.consent,async()=>{});assert.equal(old.returnedIdentifier,null);assert.equal(old.submissionEvidence.attempted,false);assert.equal(next.returnedIdentifier,'next-id');});
+test('settled held payment: 10+ scan and durable save clear the hold and the unchecked meter; a failed save keeps both',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('../components/silo-native-zone.tsx',import.meta.url),'utf8');
+ const confirmedBranch=source.match(/if\(outcome==='confirmed'\)\{[^}]*\}/)?.[0]??'';
+ assert.match(confirmedBranch,/setDraft\(null\);setPaymentStatus\(null\)/,'confirmed settlement clears the stale status together with the draft');
+ const failedBranch=source.match(/else if\(outcome==='failed'\)\{[^}]*\}/)?.[0]??'';
+ assert.ok(failedBranch);assert.doesNotMatch(failedBranch,/setPaymentStatus\(null\)/,'failed/held paths keep the status');
+ const scan={confirmations:12,target:10,status:'confirmed'};
+ const setup=async()=>{const j=paymentJournal(),d=j.draft(review,async()=>'w',async()=>'a'.repeat(64));await d.submit(d.consent,async()=>{});return {j,d};};
+ const ok=await setup();
+ assert.equal(await ok.j.reconcile(async()=>true,async()=>{}),'confirmed');assert.equal(ok.j.snapshot(),null);
+ assert.equal(present(null,{fresh:true,status:scan}).confirmations,null);
+ const f=await setup();
+ await assert.rejects(f.j.reconcile(async()=>true,async()=>{throw Error('save failed');}),/save failed/);
+ assert.notEqual(f.j.snapshot(),null);
+ assert.equal(present(f.d,{fresh:true,status:scan}).confirmations,10);
+});

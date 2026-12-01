@@ -1,0 +1,36 @@
+{
+  "package": "braces",
+  "version": "3.0.3",
+  "status": "candidate mitigation; advisory remains open",
+  "limits": {
+    "depth": 128,
+    "nodes": 65536
+  },
+  "files": [
+    {
+      "path": "lib/assert-safe-ast.js",
+      "beforeSha256": null,
+      "afterSha256": "b1d04d0a55506f4cdfd8541a6b01cad807737ce3ca22cae5772c5e88ad6af403"
+    },
+    {
+      "path": "lib/parse.js",
+      "beforeSha256": "e572166565f15fa6ad9865ae49d678218e32aabfd1b3720f6d0d43d39800d310",
+      "afterSha256": "9bfc97fc327dfed5662678dc04250f9d58e10afe0f94c8fbc76314a5bf44f3c2"
+    },
+    {
+      "path": "lib/compile.js",
+      "beforeSha256": "dc98f22eee3d511785d92a00758d5f0d48efed5f5813bdecc2de430c529b5c9f",
+      "afterSha256": "099e4c359132562665282c470c0539343d25945e902dfd2c09131aeeb0489032"
+    },
+    {
+      "path": "lib/expand.js",
+      "beforeSha256": "41ccc196ebfa7b7781a634e721eb744e4e7bcb54cba427a7e3d6806a1b9e58f7",
+      "afterSha256": "884b6b95f79df151f3b560f674ebe491a21f2922a388c4ea8a4684a2ad5bafce"
+    },
+    {
+      "path": "lib/stringify.js",
+      "beforeSha256": "379f22d77bfa1478341ccd49c5e4267464aabcbba03558bab332aac23fc6f23a",
+      "afterSha256": "3c77aedb6b851dd543142dc83b4998ff2bda7c6934c4192310f948a1e4ffd296"
+    }
+  ]
+}

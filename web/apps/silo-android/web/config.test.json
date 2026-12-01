@@ -1,0 +1,175 @@
+{
+ "capturedAt": "2026-11-24T19:04:47.939Z",
+ "source": "capture-test-config.mjs (test networks only)",
+ "props": {
+  "paymentAuthority": "held",
+  "accountNewWalletEnabled": false,
+  "accountEnabled": false,
+  "configuration": {
+   "flags": {
+    "fieldScan": false,
+    "silo": true,
+    "xmr": true,
+    "zec": false
+   },
+   "mode": "test",
+   "btc": {
+    "enabled": false,
+    "sendEnabled": false,
+    "network": "signet",
+    "capSats": 100000,
+    "heldReason": ""
+   },
+   "solana": {
+    "network": "devnet",
+    "activityEnabled": false,
+    "transfersEnabled": true
+   },
+   "devnetTrading": {
+    "enabled": false
+   },
+   "getXmr": {
+    "enabled": false
+   },
+   "swap": {
+    "quotesEnabled": false,
+    "feeBps": 100,
+    "executionEnabled": false,
+    "privateTrial": false,
+    "trialState": "held-review",
+    "trialSlippageBps": 100,
+    "executionMode": "referral-order",
+    "feeCollectionEnabled": false,
+    "executionReasons": [
+     "The source-controlled Jupiter route policy has not been accepted.",
+     "Jupiter execution requires the reviewed Solana mainnet configuration.",
+     "Exact source, assets, origin and runtime release review is required.",
+     "Independent swap execution review and report hash are required.",
+     "Swap execution has not been explicitly enabled and accepted.",
+     "Swap fee collection requires separate approval.",
+     "The reviewed provider and fee account must be configured."
+    ]
+   },
+   "crosschain": {
+    "provider": "changenow",
+    "executionEnabled": false,
+    "executionReasons": [
+     "Cross-chain conversion requires the reviewed Solana+Monero mainnet configuration.",
+     "Exact source, assets, origin and runtime release review is required.",
+     "The deployed SILO_CROSSCHAIN_FEE_BPS does not match the owner-approved revenue policy.",
+     "Cross-chain conversion execution has not been explicitly enabled and accepted.",
+     "The ChangeNOW API key must be configured."
+    ],
+    "grainFee": {
+     "feeBps": 0,
+     "collecting": false,
+     "destination": "split",
+     "burnShareBps": 5000,
+     "perksEnabled": false,
+     "mint": "FCN2KLyUGT9EddKf8MZYjPce8CWxUid7nWpAx9ograin",
+     "thresholdGrain": 1000000,
+     "thresholdRaw": "1000000000000"
+    }
+   },
+   "atomic": {
+    "executionEnabled": false,
+    "executionReasons": [
+     "The no-bridge XMR to SOL swap has not been enabled.",
+     "The swap maker service is not configured.",
+     "The swap maker token is not configured.",
+     "The swap program id is not configured."
+    ],
+    "solXmrEnabled": false,
+    "network": "mainnet",
+    "programId": null,
+    "capXmr": "0.05"
+   },
+   "usdcTest": {
+    "enabled": false,
+    "acceptsNew": false,
+    "draining": false,
+    "swapOrigin": null,
+    "solanaRpc": null,
+    "test": true
+   },
+   "release": {
+    "ready": false,
+    "reasons": [
+     "Independent security review and release evidence have not been supplied."
+    ]
+   },
+   "trialRelease": {
+    "scope": "sol-usdc-owner-trial-v1",
+    "ready": false,
+    "metadataChecksPassed": false,
+    "issuerConfigured": false,
+    "reasons": [
+     "The owner-only SOL/USDC profile is not prepared.",
+     "The exact private trial review packet is missing.",
+     "The owner must personally enter the review issuer secret."
+    ],
+    "nativeReleaseAccepted": false,
+    "publicReleaseAccepted": false,
+    "fundedAcceptance": false,
+    "slippageBps": null
+   },
+   "beta": {
+    "closed": true,
+    "open": true,
+    "paused": false,
+    "caps": {
+     "sol": "0.25",
+     "xmr": "0.1",
+     "solLamports": "250000000",
+     "xmrAtomic": "100000000000"
+    },
+    "auditDeferred": false,
+    "notice": "Beta, not externally audited. Use small amounts."
+   },
+   "reviewedOrigin": null,
+   "xmrNode": "https://stagenet.xmr.kernal.eu:38089",
+   "zecNode": "",
+   "nativeAllowed": true
+  },
+  "launchpad": "",
+  "evmChains": [
+   {
+    "chainId": 1,
+    "name": "Ethereum",
+    "symbol": "ETH",
+    "enabled": true,
+    "configured": false,
+    "send": false,
+    "redundant": false
+   },
+   {
+    "chainId": 56,
+    "name": "BNB Smart Chain",
+    "symbol": "BNB",
+    "enabled": true,
+    "configured": false,
+    "send": false,
+    "redundant": false
+   },
+   {
+    "chainId": 4663,
+    "name": "Robinhood Chain",
+    "symbol": "ETH",
+    "enabled": true,
+    "configured": false,
+    "send": false,
+    "redundant": false
+   },
+   {
+    "chainId": 8453,
+    "name": "Base",
+    "symbol": "ETH",
+    "enabled": true,
+    "configured": false,
+    "send": false,
+    "redundant": false
+   }
+  ],
+  "previewEnabled": false
+ }
+}

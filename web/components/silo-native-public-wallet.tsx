@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {createSecretViewFence} from '@/lib/silo/secret-view-fence.mjs';
 import {SiloSecretField} from './silo-secret-field';
 import {SiloDeviceUnlockButton} from './silo-device-unlock';
 import {Download,LockKeyhole} from 'lucide-react';
@@ -15,11 +16,14 @@ import {SiloReadyMoment,SiloBackedUpMoment} from './silo-moment';
 import {useSiloHydrated,siloReadyState} from './silo-hydrated';
 import {useSiloSharedPassphrase} from './silo-shared-passphrase';
 import {isSiloUnifiedBackup,siloBackupPart,siloBackupExportId,siloBackupFileName} from '@/lib/silo/unified-backup.mjs';
-import {archiveLegacyEnvelope,listLegacyEnvelopes} from '@/lib/silo/legacy-envelopes.mjs';
+import {archiveLegacyEnvelope,listLegacyEnvelopes,archiveLegacyEnvelopeNative,listLegacyEnvelopesNative} from '@/lib/silo/legacy-envelopes.mjs';
+import {siloNativeVaultWrap} from '@/lib/silo/native-vault-wrap.mjs';
 import {siloPartDigest} from '@/lib/silo/one-passphrase-flow.mjs';
 import {SILO_MAX_IMPORT_BYTES} from '@/lib/silo/local-envelope.mjs';
 import {siloNativeOriginAllowed} from '@/lib/silo/native-origin.mjs';
-import {useSiloBackupParts,prepareSiloBackupDownload,startSiloBackupDownload,SiloBackupExportStatus,type SiloBackupExport,type SiloBackupDownload} from './silo-backup-parts';
+import {useSiloBackupParts,prepareSiloBackupDownload,startSiloBackupSave,siloNativeSaveMessage,SiloBackupExportStatus,type SiloBackupExport,type SiloBackupDownload} from './silo-backup-parts';
+import {siloSaveReceiptApplies} from '@/lib/silo/backup-save-receipt.mjs';
+import {SiloWaitDot} from './silo-wait';
 import type {NativeChain,NativeEnvelope,NativeKeyringSession,NativeKeyringStore} from '@/lib/silo/native-keyring.mjs';
 export type SiloNativeSession=NativeKeyringSession;
 type Kind='create'|'import'|'restore'|'unlock';
@@ -68,7 +72,7 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
  // One saved proof per wallet slot; a Bitcoin wallet has one slot per network, so a test-network proof can never stand for a mainnet wallet.
  const proofSlot=chain==='btc'?`btc-${keyNetwork}`:chain;
  const label=chain==='solana'&&keyNetwork==='devnet'?{...LABELS[chain],network:'Solana devnet'}:chain==='btc'&&keyNetwork==='mainnet'?{...LABELS.btc,network:'Bitcoin mainnet · real funds'}:LABELS[chain],name=label.name;
- const [stored,setStored]=useState<boolean|null>(null),[storageProblem,setStorageProblem]=useState(''),[probeEpoch,setProbeEpoch]=useState(0),[idleEpoch,setIdleEpoch]=useState(0);
+ const [stored,setStored]=useState<boolean|null>(null),[storageProblem,setStorageProblem]=useState(''),[protection,setProtection]=useState<'unreadable'|'unprotected'|null>(null),[probeEpoch,setProbeEpoch]=useState(0),[idleEpoch,setIdleEpoch]=useState(0);
  // Sol (23 Oct, Q4): the custody facts are stated before Create/Unlock instead of a mandatory tick. Q2: no creation-time
  // confirm field; the backup check re-enters the passphrase independently before the address appears.
  const accepted=true,[passphrase,setPassphrase]=useState('');
@@ -81,18 +85,24 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
  const [revealPassphrase,setRevealPassphrase]=useState(''),[revealedKey,setRevealedKey]=useState<string|null>(null),[revealBusy,setRevealBusy]=useState(false),[revealError,setRevealError]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[removeAck,setRemoveAck]=useState(false),[restoreNote,setRestoreNote]=useState(''),[removeWord,setRemoveWord]=useState('');
  // Controls stay disabled until React has hydrated; the combined-backup registry is present only inside the full workspace.
- const hydrated=useSiloHydrated(),backupParts=useSiloBackupParts();const [lastExport,setLastExport]=useState<SiloBackupExport|null>(null),[saveLink,setSaveLink]=useState<SiloBackupDownload|null>(null);
+ const hydrated=useSiloHydrated(),backupParts=useSiloBackupParts(),pendingNativeExport=useRef<{exportId:string;exported:SiloBackupExport;epoch:number}|null>(null);const [lastExport,setLastExport]=useState<SiloBackupExport|null>(null),[saveLink,setSaveLink]=useState<SiloBackupDownload|null>(null);
  const session=useRef<NativeKeyringSession|null>(null),print=useRef(''),epoch=useRef(0),mounted=useRef(true),root=useRef<HTMLDivElement|null>(null);
  const revealEpoch=useRef(0);
  // Closing the "Export private key" panel (the <summary> toggle, not just the Hide button) must clear the
  // key and cancel a pending reveal just as surely as Hide does (Sol's review of 751307e0, open finding).
  function closeReveal(){revealEpoch.current++;setRevealedKey(null);setRevealPassphrase('');setRevealBusy(false);setRevealError('');}
- const onSessionRef=useRef(onSession),onReceiveRef=useRef(onReceiveReady),onBackupRef=useRef(onBackupVerified),neededRef=useRef(onBackupNeeded),lockLatest=useRef<(message:string,reload?:boolean)=>void>(()=>{});
+ // A revealed key never outlives the page leaving the screen (app switcher, another app, a locked phone): it is closed and any
+ // reveal still in flight is fenced through revealEpoch, so returning shows the hidden state (lib/silo/secret-view-fence.mjs).
+ useEffect(()=>createSecretViewFence(closeReveal).install(),[]);
+ const protectionRef=useRef<'unprotected'|null>(null),onSessionRef=useRef(onSession),onReceiveRef=useRef(onReceiveReady),onBackupRef=useRef(onBackupVerified),neededRef=useRef(onBackupNeeded),lockLatest=useRef<(message:string,reload?:boolean)=>void>(()=>{});
  useEffect(()=>{onSessionRef.current=onSession;onReceiveRef.current=onReceiveReady;onBackupRef.current=onBackupVerified;neededRef.current=onBackupNeeded;lockLatest.current=ended;});
  useEffect(()=>{onReceiveRef.current?.(Boolean(address)&&proven&&receiveEnabled);onBackupRef.current?.(Boolean(address)&&proven);neededRef.current?.(Boolean(address)&&!proven);},[address,proven,receiveEnabled]);
  // Reads only whether a wallet is stored. Right after a lock the Web Lock may still be releasing, so a refusal is retried once.
- useEffect(()=>{let live=true;const read=async()=>{const {openNativeKeyringStore}=await import('@/lib/silo/native-keyring-store.mjs');const store=await openNativeKeyringStore(chain,{network:keyNetwork});try{return Boolean(await store.read());}finally{store.close();}};
-  void exclusive(chain,()=>read().catch(async failure=>{if(!(failure instanceof Error&&failure.message==='Native wallet is open in another tab.'))throw failure;await new Promise(resolve=>setTimeout(resolve,300));return read();})).then(found=>{if(live){setStored(found);setStorageProblem('');}},failure=>{if(live){setStored(null);setStorageProblem(nativeFailure(failure,name,"This browser's local wallet storage could not be read. Nothing was changed."));}});
+ useEffect(()=>{let live=true;const read=async()=>{const {openNativeKeyringStore}=await import('@/lib/silo/native-keyring-store.mjs');const store=await openNativeKeyringStore(chain,{network:keyNetwork});try{const occupancy=(store as {occupancy?:()=>Promise<'empty'|'stored'|'unwrapped'|'unreadable'>}).occupancy;if(occupancy)return await occupancy.call(store);return Boolean(await store.read());}finally{store.close();}};
+  void exclusive(chain,()=>read().catch(async failure=>{if(!(failure instanceof Error&&failure.message==='Native wallet is open in another tab.'))throw failure;await new Promise(resolve=>setTimeout(resolve,300));return read();})).then(found=>{if(!live)return;
+   // Phone apps (device keystore): occupancy is read without any passphrase decryption. An unreadable copy can still be removed and restored; an unprotected one opens for backup only.
+   if(typeof found==='string'){setStored(found!=='empty');setProtection(found==='unreadable'?'unreadable':null);protectionRef.current=null;setStorageProblem(found==='unreadable'?`This phone can no longer open its protected copy of the ${name} wallet: the device key is gone or the copy was changed. Your funds are not affected. Remove this copy below, then restore the wallet from your backup file.`:'');return;}
+   setStored(found);setStorageProblem('');},failure=>{if(live){setStored(null);setStorageProblem(nativeFailure(failure,name,"This browser's local wallet storage could not be read. Nothing was changed."));}});
   return()=>{live=false;};},[chain,name,probeEpoch,keyNetwork]);
  // Each cleanup step wrapped on its own (Sol's review of bc7b066b): a throw from the store's close(), the session's
  // lock(), or the parent's callback must not block the others. No reload here: the component is unmounting, not the
@@ -107,7 +117,7 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
  async function removeStored(){if(!removeAck||removeWord.trim()!=='REMOVE'||busy||session.current)return;const operation=++epoch.current;setBusy(true);setError('');setNotice('');
   try{await exclusive(chain,async()=>{const {openNativeKeyringStore}=await import('@/lib/silo/native-keyring-store.mjs');const store=await openNativeKeyringStore(chain,{network:keyNetwork});try{await store.remove();}finally{store.close();}});
    try{localStorage.removeItem(proofKey(proofSlot));}catch{/* A removed wallet cannot hand its backup proof to a new one. */}
-   if(operation===epoch.current&&mounted.current){setStored(false);setRemoveAck(false);setRemoveWord('');setNotice(`This browser's encrypted ${name} wallet was removed. Only your exported backup or recovery phrase can restore it.`);}
+   if(operation===epoch.current&&mounted.current){setStored(false);setProtection(null);protectionRef.current=null;setRemoveAck(false);setRemoveWord('');setNotice(`This browser's encrypted ${name} wallet was removed. Only your exported backup or recovery phrase can restore it.`);}
   }catch(failure){if(operation===epoch.current&&mounted.current)setError(nativeFailure(failure,name,'Nothing was removed. Try again.'));}
   finally{if(operation===epoch.current&&mounted.current)setBusy(false);}}
  function ended(message='',reload=false){shared.clear(chain);setOwnPass(false);epoch.current++;fileSelection.current++;const active=session.current;session.current=null;try{pendingStore.current?.close();}catch{/* Best-effort close. */}pendingStore.current=null;openStore.current=null;print.current='';try{active?.lock();}catch{/* lock failed or already locked. */}setAddress(null);setProven(false);setExported(false);setVerifyPassphrase('');setVerifyResult(null);setPassphrase('');setPrivateKey('');setPreview(null);setPreviewConfirmed(false);setRestoreFile(null);setRestoreSource(null);setBusy(false);setError('');setNotice(message);setIdleEpoch(value=>value+1);setProbeEpoch(value=>value+1);closeReveal();if(active){try{onSessionRef.current(null);}catch{/* Parent callback failed; still reload below. */}}if(active||reload)location.reload();}
@@ -171,10 +181,13 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
    const ready=kind==='unlock'?readProof(proofSlot,digest):kind==='import'||kind==='restore'&&source==='file';const saved=kind==='import'?recordProof(proofSlot,digest,'imported-key'):kind==='restore'&&source==='file'?recordProof(proofSlot,digest,'restored-file'):true;
    // Authority check immediately before publishing the session: a lock since this attempt started, or a rejected attempt token, discards the session.
    if(sharing&&(shared.generation()!==generationAtStart||(auto!==undefined&&!shared.unlock.report(chain,'open')))){discard(opened,held.store);return;}
+   // Phone apps: the read that unlocked an older unwrapped copy also tried to protect it; if that failed the wallet opens for backup only.
+   if(kind==='unlock'){const kept=(held.store as {protection?:string|null}|null)?.protection==='unprotected';protectionRef.current=kept?'unprotected':null;setProtection(kept?'unprotected':null);}
    const active=opened;session.current=active;openStore.current=held.store;print.current=digest;held.store?.onClose?.(()=>{if(session.current===active&&mounted.current)ended('This wallet was locked because its local storage closed. Unlock it again.');});
    setAddress(meta.address);setProven(ready);setMoment(kind==='create'&&!ready?'ready':null);setStored(true);setExported(false);setVerifyResult(null);setPreview(null);setPreviewConfirmed(false);setRestoreFile(null);setRestoreSource(null);
    setNotice(`${kind==='create'?'Wallet created and encrypted in this browser. Export and verify its encrypted backup to show the receive address.':kind==='import'?'Private key imported and encrypted in this browser. Export an encrypted backup as well.':kind==='restore'?'Encrypted backup restored into this browser. Export and verify a separate file before receiving; account loading alone is not an offline backup check.':''}${saved?'':' The backup check could not be recorded in this browser, so it applies to this session only.'}`);
-   onSessionRef.current(active);if(sharing){shared.unlock.setOpen(chain);if(!fromShared)shared.share(typed,generationAtStart);}
+   // Phone apps: a copy not yet protected by the device keystore opens for backup only; no session goes to sending or swaps.
+   onSessionRef.current(protectionRef.current==='unprotected'?null:active);if(sharing){shared.unlock.setOpen(chain);if(!fromShared)shared.share(typed,generationAtStart);}
   }catch(failure){
    discard(opened,held.store);
    if(sharing&&auto!==undefined)shared.unlock.report(chain,failure instanceof Error&&failure.message==='The passphrase or encrypted native wallet is invalid.'?'wrong':failure instanceof Error&&/another tab/i.test(failure.message)?'in-use':'error');
@@ -210,12 +223,12 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
    const next=nativeBackup(incoming,chain,keyNetwork);if(!await store.read())throw Error('No stored wallet.');
    // Bound to the exact verified preparation: only the part whose digest the switch verified may be written.
    if(!context.partDigest||await siloPartDigest(next)!==context.partDigest)throw Error('This is not the part that was checked. Nothing was changed.');
-   if(!rollback){let proof:string|null=null;try{proof=localStorage.getItem(proofKey(proofSlot));}catch{/* no earlier proof to keep */}archiveLegacyEnvelope(localStorage,{zone:chain,envelope:original as NativeEnvelope,proof});}
+   if(!rollback){let proof:string|null=null;try{proof=localStorage.getItem(proofKey(proofSlot));}catch{/* no earlier proof to keep */}const nativeWrap=siloNativeVaultWrap();if(nativeWrap)await archiveLegacyEnvelopeNative(localStorage,{zone:chain,envelope:original as NativeEnvelope,proof},nativeWrap);else archiveLegacyEnvelope(localStorage,{zone:chain,envelope:original as NativeEnvelope,proof});}
    // Ownership: a put-back restores the original only over a copy that is still exactly the part this switch wrote.
    if(rollback&&(!context.writtenDigest||await siloPartDigest((await store.read()) as unknown as NativeEnvelope)!==context.writtenDigest))throw Error('The stored copy is no longer the one this switch wrote; it was left as it is.');
    context.written?.();await store.replace(next);
    if(JSON.stringify(await store.read())!==JSON.stringify(next))throw Error('The replaced copy did not read back.');
-   if(rollback){const row=listLegacyEnvelopes(localStorage).find(item=>item.zone===chain&&item.envelope?.ciphertext===next.ciphertext);try{if(row&&row.proof===null)localStorage.removeItem(proofKey(proofSlot));else if(row)localStorage.setItem(proofKey(proofSlot),row.proof as string);}catch{/* the stored copy is already back */}}
+   if(rollback){const nativeWrap=siloNativeVaultWrap();const row=(nativeWrap?await listLegacyEnvelopesNative(localStorage,nativeWrap):listLegacyEnvelopes(localStorage)).find(item=>item.zone===chain&&item.envelope?.ciphertext===next.ciphertext);try{if(row&&row.proof===null)localStorage.removeItem(proofKey(proofSlot));else if(row)localStorage.setItem(proofKey(proofSlot),row.proof as string);}catch{/* the stored copy is already back */}}
    else recordProof(proofSlot,await fingerprint(next),'exported-file');
   }});},[registerBackupPart,chain,address,keyNetwork]);
  // Whether a Solana wallet exists in this browser at all, so a combined export that leaves it out can say so (D2).
@@ -224,13 +237,16 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
   const active=session.current;if(!active||busy)return;const operation=epoch.current;
   // Membership of a combined export is fixed now; a wallet that locks meanwhile makes the export refuse (D2).
   const started=backupParts?.snapshot(),expected=started?.open??[];setBusy(true);
+  // A new attempt clears the previous attempt's message, so an old "busy" never shows next to an export that is running.
+  setError('');
   try{
    // One file for the whole wallet when other zones are open; every export carries its own identifier, so no file name repeats.
    const own=active.exportBackup() as unknown as Record<string,unknown>,id=siloBackupExportId();
    const exported:SiloBackupExport=backupParts?await backupParts.exportWith(chain,own,expected,started?.revision):{exportId:id,fileName:siloBackupFileName(own,id),file:own,zones:[chain],excluded:[]};
    if(operation!==epoch.current||!mounted.current)return;
    // The save link stays available after an automatic download too: the browser never reports whether a file was saved (D5).
-   setSaveLink(startSiloBackupDownload(prepareSiloBackupDownload(exported)));setExported(true);setLastExport(exported);setError('');
+   // Android app: the step is done only after the app reports the file written (startSiloBackupSave); the web marks it at once, as before.
+   const receipt={exportId:exported.exportId,epoch:operation};pendingNativeExport.current={...receipt,exported};setSaveLink(startSiloBackupSave(prepareSiloBackupDownload(exported),{saved:()=>{if(!mounted.current||!siloSaveReceiptApplies(pendingNativeExport.current,{exportId:receipt.exportId,epoch:epoch.current}))return;pendingNativeExport.current=null;setExported(true);setLastExport(exported);setError('');},failed:message=>{if(mounted.current&&siloSaveReceiptApplies(pendingNativeExport.current,{exportId:receipt.exportId,epoch:epoch.current}))setError(message);}}));
   }catch(failure){if(operation===epoch.current&&mounted.current)setError(failure instanceof Error&&(/busy/.test(failure.message)||(failure as {siloExport?:string}).siloExport)?failure.message:'Encrypted backup export failed. The wallet is unchanged.');}
   finally{if(operation===epoch.current&&mounted.current)setBusy(false);}
  }
@@ -249,7 +265,7 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
   const active=session.current;if(!active||revealBusy)return;
   const typed=revealPassphrase,operation=epoch.current,reveal=revealEpoch.current;
   setRevealPassphrase('');setRevealBusy(true);setRevealError('');
-  const live=()=>operation===epoch.current&&reveal===revealEpoch.current&&mounted.current;
+  const live=()=>operation===epoch.current&&reveal===revealEpoch.current&&mounted.current&&document.visibilityState==='visible';
   try{const key=await active.revealSecretKey(typed);if(live())setRevealedKey(key);}
   catch(failure){if(live())setRevealError(nativeFailure(failure,name,'The private key could not be revealed. Nothing was changed.'));}
   finally{if(live())setRevealBusy(false);}
@@ -265,10 +281,10 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
    {moment==='ready'&&!proven&&<SiloReadyMoment walletName={name} network={label.network} onBackup={()=>{setMoment(null);requestAnimationFrame(()=>root.current?.querySelector('.silo-backup-gate')?.scrollIntoView({block:'start'}));}} onLater={()=>{setMoment(null);location.hash='#overview/sol';}}/>}
    {moment==='backed-up'&&proven&&<SiloBackedUpMoment walletName={name} canShowAddress={receiveEnabled} onAddress={()=>setMoment(null)} onHome={()=>{setMoment(null);location.hash='#overview/sol';}}/>}
    {!proven?<div className="silo-backup-gate" role="status"><h3>Back up before you receive</h3><p>Prove its encrypted backup works before anyone sends funds to it. {receiveEnabled?'The address appears once the backup is verified.':'Receive remains held even after this backup check in the private review.'}</p>
-    <ol className="silo-backup-steps"><li data-done={exported||undefined}><strong>Export the encrypted backup</strong> and move the file off this device.<div className="exposure-actions"><button className={exported?undefined:'silo-primary'} disabled={busy} onClick={()=>void exportBackup()}><Download size={17} aria-hidden="true"/>{exported?'Export again':chain==='solana'&&backupParts&&backupParts.registered.length>1?'Export combined backup':'Export encrypted backup'}</button><SiloBackupExportStatus lastExport={lastExport} saveLink={saveLink} onSaved={()=>setSaveLink(null)}/></div></li>
+    <ol className="silo-backup-steps"><li data-done={exported||undefined}><strong>Export the encrypted backup</strong> and move the file off this device.<div className="exposure-actions"><button className={exported?undefined:'silo-primary'} disabled={busy} onClick={()=>void exportBackup()}><Download size={17} aria-hidden="true"/>{exported?'Export again':chain==='solana'&&backupParts&&backupParts.registered.length>1?'Export combined backup':'Export encrypted backup'}</button><SiloBackupExportStatus lastExport={lastExport} saveLink={saveLink} onSaved={()=>setSaveLink(null)} onNativeResult={(result,download)=>{const pending=pendingNativeExport.current;if(!pending||!siloSaveReceiptApplies(pending,{exportId:download.exportId,epoch:epoch.current}))return;if(result.status!=='saved'){setError(siloNativeSaveMessage(result));return;}pendingNativeExport.current=null;setExported(true);setLastExport(pending.exported);setError('');}}/></div></li>
     <li><strong>Verify the exported file</strong> with its passphrase. This browser&apos;s own copy does not count.{verifyFields}</li></ol></div>
    :!receiveEnabled?<p role="status">Backup verified. Receive remains held in this private review.</p>:receive?<SiloReceiveAddress key={address} address={shown(chain,address)} asset={receive.asset} network={receive.network} note={receive.note}/>:receive===undefined?<SiloAddressText address={shown(chain,address)}/>:null}
-   {proven&&<div className="silo-tools"><div className="exposure-actions"><button disabled={busy} onClick={()=>void exportBackup()}><Download size={17} aria-hidden="true"/>{backupParts&&backupParts.registered.length>1?'Export combined backup':'Export encrypted backup'}</button><SiloBackupExportStatus lastExport={lastExport} saveLink={saveLink} onSaved={()=>setSaveLink(null)}/></div><details className="silo-review silo-verify"><summary>Verify a backup</summary><p>Checks that an exported file opens with its passphrase and holds this wallet. Nothing is shown or changed.</p>{verifyFields}</details>
+   {proven&&<div className="silo-tools"><div className="exposure-actions"><button disabled={busy} onClick={()=>void exportBackup()}><Download size={17} aria-hidden="true"/>{backupParts&&backupParts.registered.length>1?'Export combined backup':'Export encrypted backup'}</button><SiloBackupExportStatus lastExport={lastExport} saveLink={saveLink} onSaved={()=>setSaveLink(null)} onNativeResult={(result,download)=>{const pending=pendingNativeExport.current;if(!pending||!siloSaveReceiptApplies(pending,{exportId:download.exportId,epoch:epoch.current}))return;if(result.status!=='saved'){setError(siloNativeSaveMessage(result));return;}pendingNativeExport.current=null;setExported(true);setLastExport(pending.exported);setError('');}}/></div><details className="silo-review silo-verify"><summary>Verify a backup</summary><p>Checks that an exported file opens with its passphrase and holds this wallet. Nothing is shown or changed.</p>{verifyFields}</details>
     {chain==='solana'&&<details className="silo-review silo-reveal" onToggle={event=>{if(!(event.target as HTMLDetailsElement).open)closeReveal();}}><summary>Export private key</summary>
      <p className="exposure-note">Whoever holds this key can move your funds. Never share it with Silo support, in chat, or in a screenshot. Use it only to import this wallet into another Solana wallet app.</p>
      {!revealedKey?<div className="silo-fields">
@@ -284,7 +300,7 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
     </details>}
    </div>}
    {syncNote}
-  </div>:<>
+  </div>:siloNativeVaultWrap()&&stored===null?<div className="silo-unlock" role="status">{storageProblem?<p>Nothing is shown until this phone&apos;s wallet storage answers. Close the app and open it again.</p>:<p><SiloWaitDot/> Checking this phone&apos;s protected wallet copy…</p>}</div>:<>
    <div className="silo-unlock">
     <div className="silo-unlock-title"><h3>{stored?'Welcome back':`Create or import your ${name} wallet`}</h3><p>{stored?`Unlock the encrypted ${name} wallet saved in this browser.`:'Your key is created and encrypted on this device.'}</p></div>
     {!permitted&&<p role="status" className="silo-held">{heldReason}</p>}
@@ -315,6 +331,7 @@ export function SiloNativePublicWallet({keyNetwork='mainnet',chain,permitted,hel
    </div>
   </>}
   {storageProblem&&<p role="alert">{storageProblem}</p>}
+  {protection==='unprotected'&&<p className="exposure-note" role="status">This {name} wallet is not protected by this phone&apos;s keystore yet. It opens for backup only: sending and swaps stay off until protection succeeds. <button type="button" className="silo-textlink" disabled={busy} onClick={()=>setProbeEpoch(value=>value+1)}>Try again</button> (then lock and unlock).</p>}
   {busy&&<p role="status" className="silo-busy">Encrypting on this device. This takes a few seconds.</p>}
   {notice&&<p role="status" className="exposure-note">{notice}</p>}
   {error&&<p role="alert" className="exposure-error">{error}</p>}

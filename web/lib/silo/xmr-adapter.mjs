@@ -9,6 +9,7 @@ export const SILO_XMR_MAX_FEE_PICONERO=10_000_000_000n;
 const checkedFee=feeRaw=>{if((typeof feeRaw!=='bigint'&&!Number.isSafeInteger(feeRaw)))throw Error('Network fee was not checked.');const fee=BigInt(feeRaw);if(fee<=0n)throw Error('The network fee is zero, so this payment cannot be sent. Sync and try again.');if(fee>SILO_XMR_MAX_FEE_PICONERO)throw Error('The network fee is above the 0.01 XMR safety limit. The node may be misreporting fees; nothing was signed for sending.');return fee;};
 const keyImagesOf=tx=>{try{const images=(tx?.getInputs?.()??[]).map(input=>input?.getKeyImage?.()?.getHex?.());return images.length&&images.every(image=>/^[a-f0-9]{64}$/.test(image??''))?images:null;}catch{return null;}};
 import {siloJson} from './bounded-json.mjs';
+import {siloOpenMark} from './open-timing.mjs';
 import {paymentJournal} from './payment-journal.mjs';
 import {assertSiloNetwork,encodeSiloBytes,decodeSiloBytes} from './local-envelope.mjs';
 import {siloAmount,siloUnits} from './amounts.mjs';
@@ -46,16 +47,16 @@ export async function openXmrResearch({sdk,node,seed=null,height=0,cache=null,ne
  if(cache?.cacheOmitted){if(typeof cache.seed!=='string'||!cache.seed)throw Error('Encrypted backup has no recovery phrase.');seed=cache.seed;}
  if(!Number.isSafeInteger(height)||height<0)throw Error('Use a valid restore height.');
  // A read-only node check occurs before opening keys or performing any scan.
- const response=await fetcher(`${uri}/get_info`,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000)});
+ siloOpenMark('node-check','xmr');const response=await fetcher(`${uri}/get_info`,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000)});
  if(!response.ok){await response.body?.cancel().catch(()=>{});throw Error('Node did not verify the selected Monero network.');}
  // The same rule for a configured node and one typed by hand: flags and nettype must name this wallet's network.
- const info=await siloJson(response);assertSiloXmrNodeNetwork(info,network);
- await sdk.LibraryUtils.setLogLevel(0);
+ const info=await siloJson(response);assertSiloXmrNodeNetwork(info,network);siloOpenMark('node-checked','xmr');
+ siloOpenMark('log-level','xmr');await sdk.LibraryUtils.setLogLevel(0);
  const config={networkType:network==='stagenet'?sdk.MoneroNetworkType.STAGENET:sdk.MoneroNetworkType.MAINNET,password:WALLET_PASSWORD,server:{uri},proxyToWorker:true,isTrustedDaemon:false};
  // monero-ts refuses a restore height for a new random wallet and picks the current height itself.
  if(seed&&!scanCache){config.seed=seed;config.restoreHeight=height;}
  if(scanCache){config.keysData=decodeSiloBytes(scanCache.keysData);config.cacheData=decodeSiloBytes(scanCache.cacheData);config.fs=MEMORY_ONLY_FS;}
- const wallet=scanCache?await sdk.openWalletFull(config):await sdk.createWalletFull(config);
+ siloOpenMark('worker-open','xmr');const wallet=scanCache?await sdk.openWalletFull(config):await sdk.createWalletFull(config);siloOpenMark('worker-opened','xmr');
  // The SDK has copied the decoded cache into its worker. Dropping the adapter's copies lets the page release them for the session
  // (the full cache of a synced wallet can be tens of megabytes); later backups read fresh data from the wallet.
  delete config.keysData;delete config.cacheData;
@@ -294,7 +295,7 @@ export async function openXmrResearch({sdk,node,seed=null,height=0,cache=null,ne
   },
   balance:async()=>({amount:String(await call('getBalance',)),unlocked:String(await call('getUnlockedBalance',)),status:await call('isSynced',)?'checked':'partial coverage'}),
   sync:()=>call('sync',),
-  backup:async()=>{const [keysData,cacheData]=await call('getData',),index=await highest();return {pending:journal.snapshot(),seed:await call('getSeed',),height,...(ordinaryReceiveIndex!==null?{ordinaryReceiveIndex}:{}),subaddresses:Math.min(index,SILO_XMR_SUBADDRESS_MAX),...(index>SILO_XMR_SUBADDRESS_MAX?{scannedSubaddresses:index}:{}),...(index>=SILO_XMR_SUBADDRESS_MAX+SILO_XMR_SUBADDRESS_LOOKAHEAD?{subaddressCacheRequired:true}:{}),keysData:encodeSiloBytes(new Uint8Array(keysData.buffer??keysData,keysData.byteOffset??0,keysData.byteLength)),cacheData:encodeSiloBytes(new Uint8Array(cacheData.buffer??cacheData,cacheData.byteOffset??0,cacheData.byteLength))};},
+  backup:async()=>{siloOpenMark('get-data','xmr');const [keysData,cacheData]=await call('getData',);siloOpenMark('got-data','xmr');const index=await highest();return {pending:journal.snapshot(),seed:await call('getSeed',),height,...(ordinaryReceiveIndex!==null?{ordinaryReceiveIndex}:{}),subaddresses:Math.min(index,SILO_XMR_SUBADDRESS_MAX),...(index>SILO_XMR_SUBADDRESS_MAX?{scannedSubaddresses:index}:{}),...(index>=SILO_XMR_SUBADDRESS_MAX+SILO_XMR_SUBADDRESS_LOOKAHEAD?{subaddressCacheRequired:true}:{}),keysData:encodeSiloBytes(new Uint8Array(keysData.buffer??keysData,keysData.byteOffset??0,keysData.byteLength)),cacheData:encodeSiloBytes(new Uint8Array(cacheData.buffer??cacheData,cacheData.byteOffset??0,cacheData.byteLength))};},
   prepare:async({address,amount})=>{
    active();journal.assertClear();authorizeSiloNetwork('xmr',network,release);await validateSiloXmrRecipient(sdk,address,network);active();
    const raw=siloAmount(amount,12),tx=await call('createTx',{accountIndex:0,address,amount:raw,relay:false});
