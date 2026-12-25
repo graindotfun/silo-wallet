@@ -4,9 +4,10 @@ import {readSiloManagedHistory} from '@/lib/silo/jupiter-managed-journal.mjs';
 import {ATOMIC_PAUSED_COPY} from '@/lib/silo/atomic-status-copy.mjs';
 import {ACTIVITY_CHAINS,coverageNotes,ACTIVITY_TYPES,filterActivity,groupTimeline,mergeActivity,moneroItems,pendingItems,readActivityFilter,refreshSources,solanaItems,swapItems,updatedLine,writeActivityFilter} from '@/lib/silo/activity-feed.mjs';
 import {atomicPendingServerSnapshot,atomicPendingSnapshot,requestAtomicDirection,subscribeAtomicPending} from '@/lib/silo/atomic-pending.mjs';
+import {SILO_ACTIVITY_BUSY} from './silo-solana-activity';
 import type {SiloActivityPage,SiloRefreshOutcome} from './silo-solana-activity';
 import type {SiloXmrHistoryRow} from './silo-overview';
-export type SiloSolanaActivityStatus='off'|'locked'|'consent'|'loading'|'error'|'ready';
+export type SiloSolanaActivityStatus='off'|'locked'|'consent'|'loading'|'error'|'ready'|'busy';
 type RefreshResult={at:number;failed:string[];skipped:string[];updated:boolean};
 type Item={id:string;chain:'sol'|'xmr'|'both';type:string;when:number|null;title:string;detail:string;value:string|null;state:string;word:string;now?:boolean;index?:number;dir?:'xmr-sol'|'sol-xmr';sentence?:string;status?:string;href?:string};
 const chainLabel:Record<string,string>={all:'All',sol:'Solana',xmr:'Monero'},typeLabel:Record<string,string>={all:'All types',sent:'Sent',received:'Received',swap:'Swaps'};
@@ -34,10 +35,11 @@ export function SiloActivityFeed({activityPage,xmrHistory,owner,solanaStatus,con
  const groups=groupTimeline(open,shown,{now,concealed}) as {label:string;rows:{item:Item;sentence:string;status:string;link:{href:string;text:string}|null}[]}[];
  const notice=solanaStatus==='off'?'Solana history from the network is not switched on in this build. Swaps saved on this device still appear here.'
   :solanaStatus==='locked'?'Open your Solana wallet from Home to load its public history.'
-  :solanaStatus==='consent'?'Solana history loads after you allow it in the Solana section below (tick the box, then Load). Then use Refresh here.'
+  :solanaStatus==='consent'?'Solana history does not load by itself right now. Turn on automatic loading in Settings, or load it in the Solana section below.'
   :solanaStatus==='loading'?'Loading Solana history…'
+  :solanaStatus==='busy'?(activityPage?'Too many requests right now. This is the last list that was loaded. Try again in a minute.':SILO_ACTIVITY_BUSY)
   :solanaStatus==='error'?'Solana history could not be loaded. Monero items and saved swaps are still shown.':!activityPage?'Solana history appears once it is loaded.':'';
- const notes=coverageNotes(activityPage),solanaReadable=(solanaStatus==='ready'||solanaStatus==='error')&&!!onRefresh;
+ const notes=coverageNotes(activityPage),solanaReadable=(solanaStatus==='ready'||solanaStatus==='error'||solanaStatus==='busy')&&!!onRefresh;
  // One refresh at a time: a second tap or an overlapping call returns at once instead of starting the readers again.
  const refresh=async()=>{
   if(latch.current)return;
@@ -72,7 +74,7 @@ export function SiloActivityFeed({activityPage,xmrHistory,owner,solanaStatus,con
      {item.now&&item.dir&&swapsPaused[item.dir]?<p className="silo-tl-text" data-paused=""><span className="silo-tl-sentence">{row.sentence}</span><small className="silo-tl-status" data-state={item.state}>{status} {ATOMIC_PAUSED_COPY[item.dir]}</small></p>
       :item.now?<button type="button" className="silo-tl-text" onClick={()=>openSwap(item)}>{text}</button>:<p className="silo-tl-text">{text}</p>}
     </li>;}))}</ol>}
-  {activityPage?.nextCursor&&onLoadOlder&&<div className="silo-tl-more"><button type="button" className="silo-tl-refresh" disabled={solanaStatus==='loading'} onClick={onLoadOlder}>Load more</button></div>}
+  {activityPage?.nextCursor&&onLoadOlder&&<div className="silo-tl-more"><button type="button" className="silo-tl-refresh" disabled={solanaStatus==='loading'} onClick={onLoadOlder}>Show more</button></div>}
   <footer className="silo-tl-foot">
    {notice&&solanaStatus!=='error'&&<p className="silo-fine" role="status">{notice}</p>}
    <p className="silo-fine">This list shows Solana, Monero and swaps saved on this device.{solanaStatus!=='off'&&solanaStatus!=='locked'?' Solana history is public and is fetched through Silo’s server and Alchemy. Monero history is read in your browser. Turn off automatic loading on the Solana page.':''}</p>
