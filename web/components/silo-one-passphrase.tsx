@@ -1,4 +1,5 @@
 'use client';
+import {siloWhy} from '@/lib/silo/button-feel.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {useSiloBackupParts,prepareSiloBackupDownload,startSiloBackupSave,siloNativeSaveMessage,SiloBackupExportStatus,type SiloBackupExport,type SiloBackupDownload,type SiloBackupZone} from './silo-backup-parts';
 import {prepareOnePassphraseSwitch,verifySavedSwitchFile,commitOnePassphraseSwitch,siloInventoryDigest} from '@/lib/silo/one-passphrase-flow.mjs';
@@ -94,7 +95,7 @@ export function SiloOnePassphrase(){
    <label style={{display:'block',marginTop:16}}>Type the new passphrase again<input type="password" autoComplete="new-password" spellCheck={false} style={{...control,width:'100%'}} value={again} disabled={step==='working'} onChange={event=>setAgain(event.target.value)}/></label>
    {mismatch&&<p role="alert" className="exposure-error">The two new passphrases are different.</p>}
    <label style={{display:'flex',gap:8,alignItems:'flex-start',marginTop:16,minHeight:44}}><input type="checkbox" checked={understood} disabled={step==='working'} onChange={event=>setUnderstood(event.target.checked)} style={{width:24,height:24,flex:'none'}}/><span>I understand one passphrase opens all of these wallets, and one lost backup file means all of them. Silo cannot reset it.</span></label>
-   <div className="exposure-actions" style={{marginTop:16}}><button type="button" className="silo-primary" style={control} disabled={!canPrepare||step==='working'} onClick={()=>void prepare()}>{step==='working'?'Preparing…':'Prepare the new backup'}</button><button type="button" style={control} disabled={step==='working'} onClick={()=>reset()}>Cancel</button></div>
+   <div className="exposure-actions" style={{marginTop:16}}><button type="button" className="silo-primary" style={control} disabled={!canPrepare||step==='working'} {...siloWhy([step!=='working'&&open.some(zone=>(current[zone]??'').length<12),'Type your current passphrases first.'],[step!=='working'&&(fresh.length<12||Boolean(weak)),'Choose a new passphrase. At least 12 characters.'],[step!=='working'&&again!==fresh,'The two new passphrases are not the same yet.'],[step!=='working'&&!understood,'Tick the box above first.'])} onClick={()=>void prepare()}>{step==='working'?'Preparing…':'Prepare the new backup'}</button><button type="button" style={control} disabled={step==='working'} onClick={()=>reset()}>Cancel</button></div>
   </>}
   {(step==='save'||step==='ready'||step==='switching')&&<>
    <p><strong>Step 1.</strong> Save the new backup file somewhere only you can reach, off this device. It opens with the new passphrase only.</p>

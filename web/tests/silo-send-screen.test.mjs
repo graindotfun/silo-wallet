@@ -17,7 +17,7 @@ test('the sheet only routes and fills the existing Solana inputs (SOL, USDC by i
 });
 test('the Solana form keeps its money path: same prepare/send/relay functions, Review still calls prepare(), Max still prepare(true)',()=>{
  assert.match(transfer,/onClick=\{\(\)=>void prepare\(true\)\}>Max<\/button>/);
- assert.match(transfer,/aria-label="Review transfer" disabled=\{busy\|\|!ready\|\|!permitted\|\|!owner\|\|!amount\|\|!recipient\} onClick=\{\(\)=>void prepare\(\)\}/);
+ assert.match(transfer,/aria-label="Review transfer" disabled=\{busy\|\|!ready\|\|!permitted\|\|!owner\|\|!amount\|\|!recipient\|\|overCap\} onClick=\{\(\)=>void prepare\(\)\}/);
  for(const name of ['async function prepare(max=false)','async function send()','async function relay(row:Pending','async function check(quiet=false)'])assert.ok(transfer.includes(name),name);
 });
 test('Send is its own view with a back to Home; the real-funds band stays; the keys sit in the screen',()=>{

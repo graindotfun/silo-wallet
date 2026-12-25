@@ -1,4 +1,5 @@
 'use client';
+import {siloHaptic,siloWhy} from '@/lib/silo/button-feel.mjs';
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {BookUser,Check,Trash2,X} from 'lucide-react';
 import {SiloAddressText} from './silo-address-text';
@@ -37,17 +38,17 @@ const say=(failure:unknown)=>failure instanceof Error?failure.message:'Something
 export function SiloContactAssist({chain,value,onPick,disabled=false}:{chain:SiloContactChain;value:string;onPick:(address:string)=>void;disabled?:boolean}){
  const {contacts,commit}=useSiloContacts();
  const [open,setOpen]=useState(false),[saving,setSaving]=useState(false),[name,setName]=useState(''),[error,setError]=useState('');
- const close=useRef<HTMLButtonElement>(null);
+ const close=useRef<HTMLButtonElement>(null),[popped,setPopped]=useState('');
  const mine=siloContactsForChain(contacts,chain) as SiloContact[];
  const check=siloContactCheck(contacts,chain,value) as {kind:'exact'|'lookalike'|'none';contact?:SiloContact};
  let valid=false;try{siloContactAddress(chain,value);valid=true;}catch{valid=false;}
  useEffect(()=>{if(!open)return;close.current?.focus();const key=(event:globalThis.KeyboardEvent)=>{if(event.key==='Escape')setOpen(false);};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);},[open]);
  // eslint-disable-next-line react-hooks/set-state-in-effect -- a changed address closes any half-finished save
  useEffect(()=>{setSaving(false);setError('');setName('');},[value,chain]);
- function save(){try{commit(addSiloContact(contacts,{name,chain,address:value}));setSaving(false);setName('');setError('');}catch(failure){setError(say(failure));}}
+ function save(){try{commit(addSiloContact(contacts,{name,chain,address:value}));setPopped(value);siloHaptic('success');setSaving(false);setName('');setError('');}catch(failure){setError(say(failure));}}
  return <div className="silo-contact-assist" data-chain={chain}>
   <button type="button" className="silo-contact-open" disabled={disabled} onClick={()=>setOpen(true)}><BookUser size={18} aria-hidden="true"/>Contacts{mine.length?` (${mine.length})`:''}</button>
-  {check.kind==='exact'&&check.contact&&<p className="silo-contact-known" role="status"><Check size={16} aria-hidden="true"/>Saved contact: <strong>{check.contact.name}</strong></p>}
+  {check.kind==='exact'&&check.contact&&<p className="silo-contact-known" role="status" data-pop={popped===value||undefined}><Check size={16} aria-hidden="true"/>Saved contact: <strong>{check.contact.name}</strong></p>}
   {check.kind==='lookalike'&&check.contact&&<div className="silo-contact-warning" role="alert"><p><strong>Check this address.</strong> It starts and ends like your saved contact <strong>{check.contact.name}</strong>, but it is a different address.</p><p>Saved:</p><SiloAddressText address={check.contact.address}/><p>This one:</p><SiloAddressText address={value.trim()}/><p>Scammers send small payments from look-alike addresses so you copy the wrong one from your history. Only continue if you meant this one.</p></div>}
   {check.kind==='none'&&valid&&!saving&&!disabled&&<button type="button" className="silo-contact-save" onClick={()=>setSaving(true)}>Save as contact</button>}
   {saving&&<div className="silo-contact-form"><label>Name<input value={name} maxLength={40} autoFocus autoComplete="off" onChange={event=>{setName(event.target.value);setError('');}} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();save();}}}/></label><div className="silo-contact-actions"><button type="button" className="silo-primary" onClick={save}>Save</button><button type="button" onClick={()=>setSaving(false)}>Cancel</button></div></div>}
@@ -113,7 +114,7 @@ export function SiloAddressBook(){
    <label>Network<select value={chain} onChange={event=>{setChain(event.target.value as SiloContactChain);setError('');}}>{SILO_CONTACT_CHAINS.map(id=><option key={id} value={id}>{SILO_CONTACT_CHAIN_NAMES[id as SiloContactChain]}</option>)}</select></label>
    <label>Name<input value={name} maxLength={40} autoComplete="off" onChange={event=>{setName(event.target.value);setNote('');}}/></label>
    <label>Address<input value={address} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={event=>{setAddress(event.target.value);setNote('');}}/></label>
-   <button type="button" className="silo-primary" disabled={!name.trim()||!address.trim()} onClick={add}>Save contact</button>
+   <button type="button" className="silo-primary" disabled={!name.trim()||!address.trim()} {...siloWhy([!name.trim(),'Give them a name first.'],[!address.trim(),'Paste their address first.'])} onClick={add}>Save contact</button>
   </div>
   {error&&<p className="exposure-note" role="alert">{error}</p>}{note&&<p className="exposure-note" role="status">{note}</p>}
   {contacts.length===0?<p className="silo-fine">No contacts yet.</p>:<ul className="silo-contact-list">{(contacts as SiloContact[]).map(contact=><li key={contact.id}>
@@ -125,7 +126,7 @@ export function SiloAddressBook(){
    <p className="silo-fine">Wallet backups made from the Monero screen already include your contacts. For any other combined backup, add them here. They are sealed with the passphrase you type, never stored in plain text. Use the exact passphrase of your wallet, typed twice, so the contacts open later with it. A file made when you switch to one passphrase does not carry contacts; add them here afterwards.</p>
    <label className="silo-file">Choose combined backup file<input type="file" accept="application/json,.json" onChange={event=>{chooseTarget(event.target.files?.[0]);event.target.value='';}}/></label>
    {target!==null&&<div className="silo-contact-form"><label>Passphrase<input type="password" value={targetPass} autoComplete="current-password" onChange={event=>setTargetPass(event.target.value)}/></label><label>Type it again<input type="password" value={targetPass2} autoComplete="off" onChange={event=>setTargetPass2(event.target.value)}/></label>
-    <button type="button" className="silo-primary" disabled={saving||contacts.length===0||targetPass.length<12||targetPass!==targetPass2} onClick={()=>void addToFile()}>{saving?<span role="status"><span className="silo-wait-dot" aria-hidden="true"/>Sealing…</span>:'Add contacts to a copy of this file'}</button>{contacts.length===0&&<p className="silo-fine">Save a contact first.</p>}</div>}
+    <button type="button" className="silo-primary" disabled={saving||contacts.length===0||targetPass.length<12||targetPass!==targetPass2} {...siloWhy([!saving&&contacts.length===0,'Save a contact first.'],[!saving&&targetPass.length<12,'Type your passphrase first.'],[!saving&&targetPass!==targetPass2,'The two passphrases are not the same yet.'])} onClick={()=>void addToFile()}>{saving?<span role="status"><span className="silo-wait-dot" aria-hidden="true"/>Sealing…</span>:'Add contacts to a copy of this file'}</button>{contacts.length===0&&<p className="silo-fine">Save a contact first.</p>}</div>}
    {link&&<a className="silo-save-link" href={link.url} download={link.fileName} data-silo-native-save={siloNativeSave()?'page':undefined} onClick={event=>{const native=siloNativeSave();if(!native)return;event.preventDefault();const clicked=link,receipt={exportId:clicked.exportId,epoch:saveEpoch.current};void native.save(clicked.url,clicked.fileName).then(result=>{const pending=pendingSave.current;if(!pending||!siloSaveReceiptApplies(pending,receipt))return;if(result.status==='saved')pending.done();else setError(siloNativeSaveMessage(result));});}}>Save the file again</a>}
   </details>
   <details className="silo-review"><summary>Bring contacts back from a backup file</summary>
@@ -134,7 +135,7 @@ export function SiloAddressBook(){
    {file!==null&&<div className="silo-contact-form">
     <label>Passphrase<input type="password" value={filePass} autoComplete="current-password" onChange={event=>setFilePass(event.target.value)}/></label>
     <div role="radiogroup" aria-label="How to bring them back" className="silo-contact-mode"><label><input type="radio" name="silo-contact-mode" checked={mode==='merge'} onChange={()=>setMode('merge')}/> Add to my contacts (keep what I have)</label><label><input type="radio" name="silo-contact-mode" checked={mode==='replace'} onChange={()=>setMode('replace')}/> Replace my contacts with the file&apos;s</label></div>
-    <button type="button" className="silo-primary" disabled={restoring||filePass.length<12} onClick={()=>void restore()}>{restoring?<span role="status"><span className="silo-wait-dot" aria-hidden="true"/>Opening…</span>:mode==='replace'?'Replace contacts':'Add contacts'}</button>
+    <button type="button" className="silo-primary" disabled={restoring||filePass.length<12} {...siloWhy([!restoring&&filePass.length<12,'Type the passphrase of the file first.'])} onClick={()=>void restore()}>{restoring?<span role="status"><span className="silo-wait-dot" aria-hidden="true"/>Opening…</span>:mode==='replace'?'Replace contacts':'Add contacts'}</button>
    </div>}
   </details>
  </section>;

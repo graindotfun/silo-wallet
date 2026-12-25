@@ -1,5 +1,7 @@
 'use client';
 import {createContext,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {siloInApp} from '@/lib/silo/app-shell.mjs';
+import {forgetFileChecks,recordFileCheck} from '@/lib/silo/phone-lost.mjs';
 import {packSiloUnifiedBackup,siloBackupFileName,siloBackupHasContacts,SILO_BACKUP_ZONES} from '@/lib/silo/unified-backup.mjs';
 
 /** One backup file for the whole wallet. Each open zone registers how to produce its own sealed envelope; an export from any
@@ -20,7 +22,7 @@ export type SiloBackupReplaceContext={original:unknown;rollback:boolean;partDige
 /** `replace` is offered only by wallets that can switch their stored copy (the one-passphrase switch): it keeps the original before replacing and,
  * with `rollback`, puts the original back. */
 export type SiloBackupPartSource={network:string;envelope:()=>Promise<unknown>;replace?:(envelope:unknown,context:SiloBackupReplaceContext)=>Promise<void>};
-export type SiloBackupExport={exportId:string;fileName:string;file:Record<string,unknown>;zones:SiloBackupZone[];excluded:SiloBackupZone[]};
+export type SiloBackupExport={exportId:string;fileName:string;file:Record<string,unknown>;zones:SiloBackupZone[];excluded:SiloBackupZone[];/** When making the file began: a change after this may not be in it. */startedAt?:number};
 export type SiloBackupParts={
  /** Stable for the provider's lifetime: a zone's effect may depend on it without re-running when another zone opens. */
  register(zone:SiloBackupZone,source:SiloBackupPartSource):()=>void;
@@ -83,7 +85,19 @@ export function SiloBackupPartsProvider({children}:{children:ReactNode}){
  * by the status component when the link expires or goes away, never by a timer behind a link that is still shown (D5). */
 export const SILO_BACKUP_LINK_TTL_MS=10*60*1000;
 export type SiloBackupDownload={url:string;fileName:string;exportId:string;autoStarted:boolean;expiresAt:number};
+/* Which wallets the last saved backup file held, so Home can say when a wallet added later is not in it yet (owner, 19 Dec 2026).
+   Only wallet kinds and a time are kept on this device; nothing from the file. */
+const SILO_SAVED_ZONES_KEY='silo-backup-saved-zones';
+const preparedZones=new Map<string,SiloBackupZone[]>(),preparedPeople=new Map<string,boolean>(),preparedFrom=new Map<string,number>();
+function recordSiloSavedZones(exportId:string){const zones=preparedZones.get(exportId);if(!zones)return;try{const prior=readSiloSavedZones();const all=[...new Set([...(prior?.zones??[]),...zones])];localStorage.setItem(SILO_SAVED_ZONES_KEY,JSON.stringify({zones:all,at:Date.now(),...(siloInApp()?{last:zones,people:preparedPeople.get(exportId)===true,from:preparedFrom.get(exportId)??Date.now()}:{})}));dispatchEvent(new Event('silo-backup-saved-zones'));}catch{/* storage refused: the reminder falls back to each wallet's own backup state */}}
+/** `last` and `people` (iPhone app only): the kinds in the newest file alone, and whether saved people went into it. */
+export function readSiloSavedZones():{zones:SiloBackupZone[];at:number;last?:SiloBackupZone[];people?:boolean;/** When making that file began. */from?:number}|null{try{const value=JSON.parse(localStorage.getItem(SILO_SAVED_ZONES_KEY)??'null');return value&&Array.isArray(value.zones)?{zones:value.zones.filter((zone:unknown)=>typeof zone==='string') as SiloBackupZone[],at:Number(value.at)||0,...(Array.isArray(value.last)?{last:value.last.filter((zone:unknown)=>typeof zone==='string') as SiloBackupZone[]}:{}),...(typeof value.people==='boolean'?{people:value.people}:{}),...(Number.isSafeInteger(value.from)&&value.from>0?{from:value.from}:{})}:null;}catch{return null;}}
+/** iPhone app: a wallet's own backup check opened a file. Only the day and the answer are kept, for "If I lose this phone". */
+/** iPhone app: this wallet was removed or newly made, so an earlier wallet's file must not speak for it. */
+export function forgetSiloFile(zone:string){if(!siloInApp())return;forgetFileChecks(localStorage,zone);try{const prior=readSiloSavedZones();if(prior)localStorage.setItem(SILO_SAVED_ZONES_KEY,JSON.stringify({...prior,zones:prior.zones.filter(row=>row!==zone),...(prior.last?{last:prior.last.filter(row=>row!==zone)}:{})}));}catch{/* storage refused */}dispatchEvent(new Event('silo-backup-saved-zones'));}
+export function noteSiloFileCheck(zone:string,verdict:string){if(siloInApp()&&recordFileCheck(localStorage,zone,verdict))dispatchEvent(new Event('silo-backup-saved-zones'));}
 export function prepareSiloBackupDownload(exported:SiloBackupExport,{ttlMs=SILO_BACKUP_LINK_TTL_MS,now=Date.now()}:{ttlMs?:number;now?:number}={}):SiloBackupDownload{
+ preparedZones.set(exported.exportId,[...exported.zones]);preparedPeople.set(exported.exportId,siloBackupHasContacts(exported.file));preparedFrom.set(exported.exportId,exported.startedAt??now);
  const url=URL.createObjectURL(new Blob([JSON.stringify(exported.file)],{type:'application/json'}));
  return {url,fileName:exported.fileName,exportId:exported.exportId,autoStarted:false,expiresAt:now+ttlMs};
 }
@@ -110,7 +124,8 @@ export function siloNativeSaveMessage(result:SiloNativeSaveResult){
 /** Starts saving a prepared backup. In a web browser this is startSiloBackupDownload and `saved` runs at once, exactly as before.
  * In the Silo Android app the native save starts right away (it needs no click activation) and `saved` runs only after the app
  * reports the file written; any other outcome calls `failed` with a message and the export is not marked done. */
-export function startSiloBackupSave(download:SiloBackupDownload,{saved,failed}:{saved:()=>void;failed:(message:string)=>void}):SiloBackupDownload{
+export function startSiloBackupSave(download:SiloBackupDownload,{saved:done,failed}:{saved:()=>void;failed:(message:string)=>void}):SiloBackupDownload{
+ const saved=()=>{recordSiloSavedZones(download.exportId);done();};
  const native=siloNativeSave();
  if(!native){const started=startSiloBackupDownload(download);saved();return started;}
  void native.save(download.url,download.fileName).then(result=>{if(result.status==='saved')saved();else failed(siloNativeSaveMessage(result));},()=>failed(siloNativeSaveMessage({status:'failed',reason:'page'})));

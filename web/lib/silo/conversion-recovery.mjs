@@ -3,6 +3,9 @@ import {SILO_TEST_STATE_ID,SILO_TEST_STATE_KIND} from '../usdc-xmr/silo-store.mj
 const MAX_ATTEMPTS=64;
 // No-bridge XMR to SOL swap records (alice-flow RECORD_KIND) travel in the same encrypted journal, next to the conversion handles.
 const ATOMIC_ROW='silo-atomic-swap-row-v1';
+// Fields the swap driver refreshes while it only watches. They say nothing new about the swap, so they do not count as a change to it.
+const WATCHING=['xmrConfirmations','historyCursor','noLockSeenAt','recoveryAttemptAt'];
+const told=record=>{const rest={...record};for(const key of WATCHING)delete rest[key];return JSON.stringify(Object.entries(rest).sort(([a],[b])=>a<b?-1:1));};
 // Total retained entries (active + retired) must stay within what reopen accepts (snapshot.entries.length<=MAX_ATTEMPTS).
 /** Per-open-wallet encrypted journal. The surrounding native envelope is the durable commit;
  * no global cross-wallet database, plaintext storage, provider or payment operation is used. */
@@ -16,7 +19,7 @@ export async function createSiloConversionRecovery({passphrase,snapshot=null}){
  try{
   if(snapshot!==null){if(!Array.isArray(snapshot?.entries)||snapshot.entries.length>MAX_ATTEMPTS)throw Error('conversion-recovery-bound');await store.importEncrypted(snapshot);}
   const handles=new Set(),atomic=new Map();for(const row of await store.list()){
-   if(row.kind===ATOMIC_ROW){if(typeof row.swapId!=='string'||!/^[a-f0-9]{64}$/.test(row.swapId)||row.record?.swapId!==row.swapId||row.id!==`atomic:${row.swapId}`)throw Error('conversion-recovery-record');atomic.set(row.swapId,{record:structuredClone(row.record),revision:row.revision});continue;}
+   if(row.kind===ATOMIC_ROW){if(typeof row.swapId!=='string'||!/^[a-f0-9]{64}$/.test(row.swapId)||row.record?.swapId!==row.swapId||row.id!==`atomic:${row.swapId}`)throw Error('conversion-recovery-record');atomic.set(row.swapId,{record:structuredClone(row.record),revision:row.revision,changedAt:Number.isSafeInteger(row.changedAt)&&row.changedAt>0?row.changedAt:null});continue;}
    if(row.kind!=='silo-conversion-recovery-handle-v1'||typeof row.recoveryHandle!=='string'||row.recoveryHandle.length<1||row.recoveryHandle.length>2048)throw Error('conversion-recovery-record');
    if(row.state!=='retired')handles.add(row.recoveryHandle);else if(typeof row.id==='string')retiredIds.push(await sha(row.id));
   }
@@ -44,6 +47,9 @@ export async function createSiloConversionRecovery({passphrase,snapshot=null}){
    },
    /** Saved no-bridge swap records (secrets included, encrypted with the wallet backup). Copies, never the live objects. */
    atomicRecords:()=>{active();return [...atomic.values()].map(entry=>structuredClone(entry.record));},
+   /** When a swap that `open` still counts as running last changed, 0 when none is running. A swap whose time is not known counts as just changed,
+    * so nobody is told that a file saved before holds it. */
+   atomicChangedAt(open){active();return [...atomic.values()].filter(entry=>open(entry.record)).reduce((last,entry)=>Math.max(last,entry.changedAt??Number.MAX_SAFE_INTEGER),0);},
    /** Durably stores one swap record (insert or next revision). The caller persists the wallet envelope afterwards. */
    saveAtomic(record){
     const next=queue.then(async()=>{active();
@@ -57,9 +63,9 @@ export async function createSiloConversionRecovery({passphrase,snapshot=null}){
      // SOL -> XMR: a SOL lock that may have gone out stays recorded the same way, so a stale copy can never lead to a second lock.
      if(known?.record?.lockAttemptAt&&!pinned.lockAttemptAt)pinned.lockAttemptAt=known.record.lockAttemptAt;
      if(!known&&data.size>=MAX_ATTEMPTS)throw Error('conversion-recovery-bound');
-     const revision=known?known.revision+1:0;
-     if(!await store.compareAndSwap(id,known?known.revision:null,{id,revision,kind:ATOMIC_ROW,swapId:record.swapId,record:pinned}))throw Error('conversion-recovery-conflict');active();
-     atomic.set(record.swapId,{record:pinned,revision});
+     const revision=known?known.revision+1:0,changedAt=known?.changedAt&&told(known.record)===told(pinned)?known.changedAt:Date.now();
+     if(!await store.compareAndSwap(id,known?known.revision:null,{id,revision,kind:ATOMIC_ROW,swapId:record.swapId,record:pinned,changedAt}))throw Error('conversion-recovery-conflict');active();
+     atomic.set(record.swapId,{record:pinned,revision,changedAt});
     });queue=next.catch(()=>{});return next;
    },
    async backup(){active();await queue;active();const result=await store.exportEncrypted();active();return result;},

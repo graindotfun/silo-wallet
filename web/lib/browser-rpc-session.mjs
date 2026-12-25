@@ -1,6 +1,15 @@
 let expires=0,pending=null;
 const genesis=new Map();
+// web3.js accepts only http(s) endpoints, and the iOS app serves the wallet from silo-app://app. There it is given a name that
+// can never resolve, which sessionRpcFetch turns back into the same-origin path before anything is sent.
+const APP_RPC_ORIGIN='https://silo-app.invalid';
+export function walletRpcEndpoint(path){
+ if(typeof path!=='string'||!path.startsWith('/api/'))throw Error('Wallet RPC path required.');
+ const {protocol,origin}=window.location;
+ return protocol==='https:'||protocol==='http:'?new URL(path,origin).href:APP_RPC_ORIGIN+path;
+}
 export async function sessionRpcFetch(input,init,retried=false,assertCurrent=()=>{}){
+ if(String(input).startsWith(APP_RPC_ORIGIN+'/api/'))input=String(input).slice(APP_RPC_ORIGIN.length);
  if(typeof assertCurrent!=='function')throw Error('Current request capability is required.');
  const current=()=>{assertCurrent();init?.signal?.throwIfAborted();};
  current();

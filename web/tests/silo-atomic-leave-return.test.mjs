@@ -36,7 +36,9 @@ test('Home and Activity render the pending card only when the no-bridge swap is 
  const overview=read('components/silo-overview.tsx'),card=read('components/silo-atomic-pending-card.tsx');
  // Home shows the short card (owner, 10 Nov 2026); Activity keeps the independent detailed card (PR 756) next to the NOW row, which opens the swap.
  // 748-M2: shown whenever a swap is in progress; a direction switched off in this build shows it read-only.
- assert.ok(overview.includes("const pendingSwap=<SiloAtomicPendingCard paused={swapsPaused} onOpen={()=>setTask('atomic')}/>,pendingSwapCompact=<SiloAtomicPendingCard compact paused={swapsPaused} onOpen={()=>setTask('atomic')}/>;"));
+ assert.ok(overview.includes("const pendingSwap=<SiloAtomicPendingCard paused={swapsPaused} onOpen={openSwap}/>,pendingSwapCompact=<SiloAtomicPendingCard compact paused={swapsPaused} onOpen={openSwap}/>;"));
+ // On the website and Android it opens the swap itself; in the iPhone app the line's own "on its way" screen (owner, 23 Dec 2026).
+ assert.ok(overview.includes("const openSwap=()=>{if(inApp&&atomicEnabled)navigate('swap','way');else setTask('atomic');};"));
  assert.match(overview,/\{view==='activity'&&pendingSwap\}/);
  assert.match(card,/data-compact-line/,'the compact card keeps the required action and deadline line');
  assert.match(overview,/<div className="silo-home-main">\n   \{pendingSwapCompact\}/);

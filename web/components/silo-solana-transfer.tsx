@@ -1,4 +1,8 @@
 'use client';
+import {SiloFaultText} from './silo-fault-text';
+import {siloOverCap} from '@/lib/silo/app-words.mjs';
+import {siloInApp} from '@/lib/silo/app-shell.mjs';
+import {siloWhy} from '@/lib/silo/button-feel.mjs';
 import '@/lib/browser-buffer.mjs';
 import {siloPasteText} from '@/lib/silo/paste-text.mjs';
 import {SiloContactAssist} from './silo-contacts';
@@ -13,7 +17,7 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Connection} from '@solana/web3.js';
 import {Buffer} from 'buffer';
 import type {WalletProvider} from '@/lib/wallet';
-import {sessionRpcFetch} from '@/lib/browser-rpc-session.mjs';
+import {sessionRpcFetch,walletRpcEndpoint} from '@/lib/browser-rpc-session.mjs';
 import {siloSolanaAmount} from '@/lib/silo/solana-amount.mjs';
 import {siloUnits} from '@/lib/silo/amounts.mjs';
 import {siloJson} from '@/lib/silo/bounded-json.mjs';
@@ -33,6 +37,8 @@ export function SiloSolanaTransfer({provider,network,enabled,beta=null}:{provide
  const preparedFlow=useRef<ReturnType<typeof createSiloTransferClientFlow>|null>(null),transferAbort=useRef<AbortController|null>(null);
  const [recipient,setRecipient]=useState(''),[amount,setAmount]=useState(''),[asset,setAsset]=useState('SOL'),[mint,setMint]=useState(''),[decimals,setDecimals]=useState('6');
  const [review,setReview]=useState<Review|null>(null),[sent,setSent]=useState<{signature:string;label:string;network:string}|null>(null),[outcome,setOutcome]=useState<'submitted'|'uncertain'|'expired'|null>(null),[shown,setShown]=useState(0),[pending,setPending]=useState<Pending|null>(null),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[acceptedReview,setAcceptedReview]=useState<Review|null>(null),[actionConsent,setActionConsent]=useState<ReturnType<typeof siloActionConsent>|null>(null);
+ // Tells the wallet's Activity to reload once a send is confirmed (components/silo-workspace.tsx). Carries nothing.
+ useEffect(()=>{if(sent)dispatchEvent(new CustomEvent('silo-solana-sent'));},[sent]);
  // Cosmetic money animation: shown only for a payment sent in THIS session; renders from the real state below, never drives it.
  const [moneyAnim,setMoneyAnim]=useState<{assets:string[]}|null>(null);
  const costs=review?siloTransferCosts(review):null;
@@ -50,7 +56,7 @@ export function SiloSolanaTransfer({provider,network,enabled,beta=null}:{provide
  const owner=provider?.wallet.publicKey?.toBase58()??'',mounted=useRef(true),sentLabel=useRef(''),context=useRef({provider,owner,network,enabled,revision:0});
  useLayoutEffect(()=>{context.current={provider,owner,network,enabled,revision:context.current.revision+1};return()=>{context.current.revision++;};},[provider,owner,network,enabled]);
  const permitted=enabled&&!(network==='devnet'&&provider?.kind==='standard');
- function connection(){return new Connection(new URL(`/api/silo/solana/transfer?network=${network}`,window.location.origin).href,{commitment:'confirmed',disableRetryOnRateLimit:true,fetch:sessionRpcFetch});}
+ function connection(){return new Connection(walletRpcEndpoint(`/api/silo/solana/transfer?network=${network}`),{commitment:'confirmed',disableRetryOnRateLimit:true,fetch:sessionRpcFetch});}
  function load(){const row=readSiloTransferJournal(localStorage);setPending(row);return row;}
  // Bootstrap the external durable payment record before enabling any payment.
  // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -128,6 +134,8 @@ export function SiloSolanaTransfer({provider,network,enabled,beta=null}:{provide
   return {word:'Sending',segs:['now'] as const,last:null};
  })();
  const trackLabs=['Signed','Submitted','Confirmed'];
+ // The beta limit is said while typing, in the app, and not only after Review. The check in prepare() and on the server is unchanged.
+ const capShown=Boolean(beta)&&asset==='SOL',overCap=siloInApp()&&capShown&&siloOverCap(amount,beta!.caps.solLamports,9);
  return <section className="silo-review" aria-label="Solana transfer" data-phase={pending?'outcome':review?'review':'compose'}>{moneyAnim&&moneyPhase&&<SiloMoneyAnimation kind="send" assets={moneyAnim.assets} phase={moneyPhase} onDismiss={()=>setMoneyAnim(null)}/>}<h3>Send SOL or a token</h3>{network==='devnet'&&<p>{provider?.kind==='native'?'Test funds only. Devnet is separate from your mainnet balances. Signed by this Silo wallet\u2019s devnet key after you approve.':'Test funds only. Devnet is separate from your mainnet balances. Select devnet in your injected wallet.'}</p>}{!enabled&&<p>Payments are held until this environment passes its release conditions.</p>}{network==='devnet'&&provider?.kind==='standard'&&<p>Wallet Standard devnet signing is not available in this rehearsal. Select a supported injected wallet.</p>}
  <details className="silo-send-about"><summary>About sends</summary><p className="exposure-note">Public Solana transfer through your Silo wallet. Keys stay in this browser. The transfer review links this public address and transaction to your beta invitation.</p><p className="exposure-note">SOL, classic SPL and Token-2022 tokens, including tokens with a transfer tax (shown before you send). Tokens with transfer hooks, interest-bearing or scaled amounts, and accounts with a delegate are refused. A payment in progress is saved in this browser until it confirms; clearing browser storage removes that record.</p></details>
  {sent&&!pending&&<div className="silo-sent silo-send8-rcpt is-done" data-asset={outcomeKind} role="status"><div className="silo-send8-rh"><span className="silo-send8-word">Sent<span className="silo-send8-ok" aria-hidden="true">✓</span></span><span className="silo-send8-net"><SiloAssetIcon asset="sol"/>Public · Solana{sent.network==='devnet'?' · test funds':''}</span></div><p className="silo-send8-big" aria-label={sent.label}>{sent.label}</p><div className="silo-send8-track" role="list" aria-label="Progress">{trackLabs.map(lab=><span key={lab} className="seg done" role="listitem" aria-label={`${lab}, done`}><span className="bar"/><span className="lab">{lab}</span></span>)}</div><p><strong>Sent {sent.label}</strong> · confirmed on Solana.</p><p className="exposure-note">Transaction <code className="exposure-address">{sent.signature}</code></p></div>}
@@ -143,22 +151,22 @@ export function SiloSolanaTransfer({provider,network,enabled,beta=null}:{provide
   <div className="silo-send8-slip">
    <div className="silo-send8-head"><SiloAssetIcon asset={kind==='sol'?'sol':kind==='usdc'?'usdc':'token'}/><strong>{kind==='sol'?'SOL':kind==='usdc'?'USDC':'Token'}</strong><button type="button" className="silo-send8-change" disabled={busy} onClick={()=>window.dispatchEvent(new Event('silo-send-pick'))}>Change<ChevronDown size={18} aria-hidden="true"/></button><span className="silo-send8-net"><SiloAssetIcon asset="sol"/>Public · Solana{network==='devnet'?' devnet':''}</span></div>
    <label className="silo-send8-amt"><span className="sr-only">Amount {kind==='sol'?'SOL':kind==='usdc'?'USDC':'(tokens)'}</span><input value={amount} disabled={busy} onChange={e=>{setAmount(e.target.value);setReview(null);setSent(null);}} placeholder="0" inputMode="decimal" enterKeyHint="done" data-amount-pad="" data-pad-slot="silo-send-pad" data-decimals={asset==='SPL'?Number(decimals)||0:9} data-symbol={kind==='sol'?'SOL':kind==='usdc'?'USDC':'tokens'} autoComplete="off"/></label>
-   <div className="silo-send8-strip"><span>{network==='devnet'?'Devnet · test funds':'Mainnet · real funds'}</span><button disabled={busy||!ready||!permitted||!owner||!recipient||(asset==='SPL'&&!mint)} onClick={()=>void prepare(true)}>Max</button><span id="silo-send-pad-paste"/></div>
+   <div className="silo-send8-strip"><span role={overCap?'status':undefined} data-over={overCap||undefined}>{overCap?`Over the beta limit of ${beta!.caps.sol} SOL`:<>{network==='devnet'?'Devnet · test funds':'Mainnet · real funds'}{siloInApp()&&capShown?` · up to ${beta!.caps.sol} SOL`:''}</>}</span><button disabled={busy||!ready||!permitted||!owner||!recipient||(asset==='SPL'&&!mint)} {...siloWhy([busy,'One moment, still working.'],[!owner||!ready,'Open your Solana wallet first.'],[!permitted,'Sending is off in this build.'],[!recipient,'Add who gets it first.'],[asset==='SPL'&&!mint,'Pick the token first.'])} onClick={()=>void prepare(true)}>Max</button><span id="silo-send-pad-paste"/></div>
   </div>
   {asset==='SPL'&&kind!=='usdc'&&<div className="silo-fields"><label>Mint address<input value={mint} disabled={busy} onChange={e=>{setMint(e.target.value);setReview(null);}} autoComplete="off"/></label><label>Token decimals<input type="number" inputMode="numeric" min="0" max="18" value={decimals} disabled={busy} onChange={e=>{setDecimals(e.target.value);setReview(null);}}/></label></div>}
   <div id="silo-send-pad" className="silo-send8-pad"/>
-  <div className="silo-send8-go"><span id="silo-send-pad-kbd"/><button className="silo-primary silo-send8-review" aria-label="Review transfer" disabled={busy||!ready||!permitted||!owner||!amount||!recipient} onClick={()=>void prepare()}>Review<ArrowRight size={20} aria-hidden="true"/></button></div>
+  <div className="silo-send8-go"><span id="silo-send-pad-kbd"/><button className="silo-primary silo-send8-review" aria-label="Review transfer" disabled={busy||!ready||!permitted||!owner||!amount||!recipient||overCap} onClick={()=>void prepare()} {...siloWhy([busy,'One moment, still working.'],[overCap,`The beta limit is ${beta?.caps.sol} SOL for one payment.`],[!owner||!ready,'Open your Solana wallet first.'],[!permitted,'Sending is off in this build.'],[!recipient,'Add who gets it first.'],[!amount,'Type an amount first.'])}>Review<ArrowRight size={20} aria-hidden="true"/></button></div>
  </div>}
  {review&&<div className="silo-review silo-send8-review-screen" data-asset={reviewKind}><h3>Review transfer</h3>
   <div className="silo-send8-sum"><span className="silo-send8-lb">You send</span><p className="silo-send8-big" aria-label={`${reviewAmount} ${reviewSymbol}`}>{reviewAmount}<span className="unit">{reviewSymbol}</span></p><span className="silo-send8-net"><SiloAssetIcon asset="sol"/>Public · Solana{review.terms.network==='mainnet-beta'?'':' · test funds'}</span></div>
-  <div className="silo-send8-tobox"><div className="silo-send8-tobox-row"><span className="silo-send8-lb">To</span></div><p className="silo-send-summary">Send <strong>{reviewAmount} {reviewSymbol}</strong> to <SiloAddressText address={review.terms.recipient}/>{review.terms.network==='mainnet-beta'?'':' · test funds'}</p>{review.terms.mint&&<p>Mint: <SiloAddressText address={review.terms.mint}/></p>}</div>
+  <div className="silo-send8-tobox"><div className="silo-send8-tobox-row"><span className="silo-send8-lb">To</span></div><p className="silo-send-summary">Send <strong>{reviewAmount} {reviewSymbol}</strong> to <SiloAddressText address={review.terms.recipient}/>{review.terms.network==='mainnet-beta'||siloInApp()?'':' · test funds'}</p>{review.terms.mint&&<p>Mint: <SiloAddressText address={review.terms.mint}/></p>}</div>
   {review.issuer?.freezeAuthority&&<p className="exposure-note">The token&rsquo;s issuer can freeze token accounts, including the recipient&rsquo;s.</p>}{review.issuer?.permanentDelegate&&<p role="alert" className="exposure-note">The token&rsquo;s issuer holds a permanent delegate and can move or burn tokens from any account, including the recipient&rsquo;s.</p>}
   <table className="silo-costs"><tbody>{costRows.map(row=><tr key={row.label} data-status={row.status}><th scope="row">{row.label}</th><td>{row.value}{row.status==='unknown'&&<span className="silo-cost-flag"> · unknown</span>}</td></tr>)}<tr className="silo-cost-total"><th scope="row">Total SOL leaving your wallet</th><td>{costs?.totalSol}</td></tr><tr><th scope="row">Balance after · estimated</th><td>{costs?.balanceAfterSol}{review.terms.mint&&<span> · {costs?.balanceAfterToken}</span>}</td></tr></tbody></table>
   <details className="silo-send-about"><summary>Fee details</summary>{costs?.rows.filter(row=>row.status!=='none').map(row=><p key={row.label} className="exposure-note">{row.label}: {row.value}. {row.note}</p>)}<p className="exposure-note">{costs?.totalNote} {costs?.balanceAfterNote}</p><p className="exposure-note">The exact transaction was simulated successfully when this review was prepared; that is not a guarantee of the outcome. Silo signs exactly these instructions.</p></details>
   <SiloBetaReviewLine beta={beta}/><SiloReviewVisibilityNotice/>
   {costs?.unknown&&<label className="silo-unknown-ack" role="alert"><input type="checkbox" disabled={busy} checked={unknownAccepted} onChange={event=>setAcceptedReview(event.target.checked?review:null)}/>Some costs could not be determined (shown as —). I want to continue without knowing them.</label>}
-  <div className="silo-send-actions silo-send8-acts"><button className="silo-primary" disabled={busy||!permitted||Boolean(pending)||(costs?.unknown===true&&!unknownAccepted)} onClick={()=>void send()}>Send {reviewAmount} {review.terms.mint?'tokens':'SOL'}</button><button disabled={busy} onClick={()=>{setReview(null);preparedFlow.current=null;}}>Cancel</button></div>
+  <div className="silo-send-actions silo-send8-acts"><button className="silo-primary" disabled={busy||!permitted||Boolean(pending)||(costs?.unknown===true&&!unknownAccepted)} data-confirm="hold" {...siloWhy([costs?.unknown===true&&!unknownAccepted,'Tick the box about the unknown costs first.'])} onClick={()=>void send()}>{siloInApp()?'Hold to send':'Send'} {reviewAmount} {review.terms.mint?'tokens':'SOL'}</button><button disabled={busy} onClick={()=>{setReview(null);preparedFlow.current=null;}}>Cancel</button></div>
   <p className="exposure-note">Valid for 30 seconds{review.terms.network==='mainnet-beta'?' · real funds':''}.</p>
  </div>}
- {status&&<p role="status">{status}</p>}</section>;
+ {status&&<p role="status"><SiloFaultText text={status}/></p>}</section>;
 }

@@ -15,7 +15,7 @@ export default defineConfig(async () => {
   if (commit && !/^[a-f0-9]{40}$/.test(commit)) throw Error("Expected a full GitHub commit SHA.");
   if (process.env.GITHUB_ACTIONS === "true" && !commit) throw Error("Missing GitHub checkout SHA.");
   return {
-    server: {host: '0.0.0.0', allowedHosts: ['terminal.local']},
+    server: {host: '0.0.0.0', allowedHosts: ['terminal.local', ...(process.env.SILO_DEV_HOST?.endsWith('.local') ? [process.env.SILO_DEV_HOST, process.env.SILO_DEV_HOST.toLowerCase()] : [])]},
     define: { __GRAINPAD_COMMIT__: JSON.stringify(commit) },
     resolve: { alias: [
       // Test-network signing (a devnet Silo key signing reviewed devnet layouts) is compiled in only when a test build asks for

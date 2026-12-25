@@ -1,7 +1,7 @@
 // Leave-and-return (owner decision, 5 Nov 2026): the no-bridge swap panel publishes a summary of every swap in progress here, so
 // Home and Activity can show a pending-swap card. Display only: nothing here moves money or holds a key, and nothing is stored.
 // While Silo is locked the swap records stay encrypted, so the list is empty and no card shows (nothing readable while locked).
-/** @typedef {{swapId:string,short:string,phase:string,xmr:string,sol:string,claimBy:number|null,sendBy:number|null,dir?:'sol-xmr',stage?:string,claimed?:boolean,returnBy?:number|null,confirmBy?:number|null,confirmations?:number|null,confirmTarget?:number,waitTitle?:string}} SiloAtomicPending */
+/** @typedef {{swapId:string,short:string,phase:string,xmr:string,sol:string,claimBy:number|null,sendBy:number|null,dir?:'sol-xmr',stage?:string,claimed?:boolean,returnBy?:number|null,confirmBy?:number|null,confirmations?:number|null,confirmTarget?:number,scanFailed?:boolean,waitTitle?:string}} SiloAtomicPending */
 /** @type {readonly SiloAtomicPending[]} */
 let snapshot=Object.freeze([]);
 let key='[]';

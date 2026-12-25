@@ -39,8 +39,23 @@ export function defaultRevocation(scope=globalThis){
  };
 }
 const equal=(a,b)=>{if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0;};
+/** The iOS app serves the wallet from silo-app://app, which cannot hold a passkey. Its shell installs `__SILO_NATIVE_DEVICE_KEY__`
+ * ({version:1, create(salt), evaluate(id, salt)}), backed by a Keychain secret that needs Face ID or Touch ID. This presents it
+ * as the passkey-with-PRF interface used below, so every rule here (two-phase enrolment, receipt, revocation, lock checks) is
+ * the same. Returns null everywhere else, including every web browser. */
+export function siloNativeDeviceCredentials(scope=globalThis){
+ const bridge=scope?.__SILO_NATIVE_DEVICE_KEY__;
+ if(!bridge||bridge.version!==1||typeof bridge.create!=='function'||typeof bridge.evaluate!=='function')return null;
+ const refused=status=>status==='missing'?fail('Device unlock is not set up.','missing'):Object.assign(Error('The device check did not succeed.'),{name:status==='cancelled'?'NotAllowedError':'NotSupportedError'});
+ const answered=async request=>{const answer=await request;if(answer?.status!=='ok')throw refused(answer?.status);return answer;};
+ const prf=text=>()=>({prf:{results:{first:unb64(text).buffer}}});
+ return {
+  async create({publicKey}){const made=await answered(bridge.create(b64(publicKey.extensions.prf.eval.first)));return {rawId:unb64(made.id).buffer,getClientExtensionResults:prf(made.output)};},
+  async get({publicKey}){const got=await answered(bridge.evaluate(b64(publicKey.allowCredentials[0].id),b64(publicKey.extensions.prf.eval.first)));return {getClientExtensionResults:prf(got.output)};},
+ };
+}
 /** Quick, non-decisive check used only to decide whether to show an offer at all. The real test is enrolDeviceUnlock. */
-export function siloDeviceUnlockMaybeSupported(scope=globalThis){return Boolean(scope?.PublicKeyCredential&&scope?.navigator?.credentials?.create&&scope?.navigator?.credentials?.get&&scope?.isSecureContext!==false&&scope?.crypto?.subtle);}
+export function siloDeviceUnlockMaybeSupported(scope=globalThis){if(siloNativeDeviceCredentials(scope))return Boolean(scope?.crypto?.subtle);return Boolean(scope?.PublicKeyCredential&&scope?.navigator?.credentials?.create&&scope?.navigator?.credentials?.get&&scope?.isSecureContext!==false&&scope?.crypto?.subtle);}
 async function deriveKey(prf,usage){
  const material=await crypto.subtle.importKey('raw',prf,'HKDF',false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(0),info:encoder.encode(INFO)},material,{name:'AES-GCM',length:256},false,usage);
@@ -58,7 +73,7 @@ function readPrf(credential){
 async function evaluate(credentials,{credentialId,salt,rpId,challenge,signal}){
  let assertion;
  try{assertion=await credentials.get({publicKey:{challenge,rpId,allowCredentials:[{type:'public-key',id:credentialId}],userVerification:'required',timeout:60000,extensions:{prf:{eval:{first:salt}}}},signal});}
- catch(error){throw fail(error?.name==='NotAllowedError'||error?.name==='AbortError'?'The device check was cancelled.':'Device unlock is not available here.',error?.name==='NotAllowedError'||error?.name==='AbortError'?'cancelled':'unavailable',error);}
+ catch(error){if(error?.siloDeviceUnlock)throw error;throw fail(error?.name==='NotAllowedError'||error?.name==='AbortError'?'The device check was cancelled.':'Device unlock is not available here.',error?.name==='NotAllowedError'||error?.name==='AbortError'?'cancelled':'unavailable',error);}
  const result=assertion?.getClientExtensionResults?.()?.prf?.results?.first;
  if(!result)throw fail('Device unlock is not available here.','unavailable');
  const out=new Uint8Array(result instanceof ArrayBuffer?result:result.buffer?result.buffer.slice(result.byteOffset,result.byteOffset+result.byteLength):result);
@@ -67,7 +82,7 @@ async function evaluate(credentials,{credentialId,salt,rpId,challenge,signal}){
 }
 /** Setup. Creates a passkey, proves PRF works (the same 32 bytes twice), encrypts `passphrase` and stores the blob only after a successful round trip. */
 /** @param {{passphrase:string,rpId:string,credentials?:any,store:any,isCurrent?:()=>boolean,signal?:AbortSignal,revocation?:any,receipt?:any,random?:(b:Uint8Array)=>Uint8Array,now?:()=>number}} options */
-export async function enrolDeviceUnlock({passphrase,rpId,credentials=globalThis.navigator?.credentials,store,isCurrent=()=>true,signal=undefined,revocation=defaultRevocation(),receipt=defaultReceipt(),random=bytes=>crypto.getRandomValues(bytes),now=Date.now}){
+export async function enrolDeviceUnlock({passphrase,rpId,credentials=siloNativeDeviceCredentials()??globalThis.navigator?.credentials,store,isCurrent=()=>true,signal=undefined,revocation=defaultRevocation(),receipt=defaultReceipt(),random=bytes=>crypto.getRandomValues(bytes),now=Date.now}){
  const stale=()=>fail('The wallets were locked meanwhile. Device unlock was not turned on.','stale');
  if(typeof passphrase!=='string'||passphrase.length<12)throw fail('Enter your passphrase first.','failed');
  if(!credentials?.create||!credentials?.get||!store||typeof rpId!=='string'||!rpId)throw fail('Device unlock is not available here.','unavailable');
@@ -116,7 +131,7 @@ export async function enrolDeviceUnlock({passphrase,rpId,credentials=globalThis.
 }
 /** Unlock. Returns the passphrase only if the device check passed AND `isCurrent()` is still true when the ceremony ends (a lock since then discards it). */
 /** @param {{credentials?:any,store:any,isCurrent?:()=>boolean,revocation?:any,receipt?:any,random?:(b:Uint8Array)=>Uint8Array,signal?:AbortSignal}} options */
-export async function unlockWithDevice({credentials=globalThis.navigator?.credentials,store,isCurrent=()=>true,revocation=defaultRevocation(),receipt=defaultReceipt(),random=bytes=>crypto.getRandomValues(bytes),signal}){
+export async function unlockWithDevice({credentials=siloNativeDeviceCredentials()??globalThis.navigator?.credentials,store,isCurrent=()=>true,revocation=defaultRevocation(),receipt=defaultReceipt(),random=bytes=>crypto.getRandomValues(bytes),signal}){
  if(revocation.marked())throw fail('Device unlock is not set up.','missing');
  const blob=await store.read();
  if(!blob)throw fail('Device unlock is not set up.','missing');

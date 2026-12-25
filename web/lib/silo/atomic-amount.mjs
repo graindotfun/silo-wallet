@@ -9,6 +9,12 @@ export function atomicChipAmounts(capXmr){
  return ATOMIC_CHIP_AMOUNTS.filter(value=>!(typeof capXmr==='string'&&Number.isFinite(cap)&&cap>0)||Number(value)<=cap);
 }
 const SHAPE=/^\d{1,4}(\.\d{1,12})?$/;
+/** Is this offer for exactly the amount that was asked for? Both panels take, keep and start an offer only when it is (iPhone line, 23 Dec 2026).
+ * @param {unknown} amount the typed XMR text @param {unknown} xmrAtomic the offer's own amount */
+export function atomicQuoteIsFor(amount,xmrAtomic){
+ if(typeof amount!=='string'||!SHAPE.test(amount)||!/^\d{1,20}$/.test(String(xmrAtomic??'')))return false;
+ const [whole,part='']=amount.split('.');return BigInt(whole+part.padEnd(12,'0'))===BigInt(String(xmrAtomic));
+}
 /** True when a well-formed amount is above the beta cap. Advice only: the server still decides, and its message still shows. */
 export function atomicOverCap(amount,capXmr){
  const cap=Number(capXmr);

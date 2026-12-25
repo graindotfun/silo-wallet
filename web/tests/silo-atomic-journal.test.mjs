@@ -29,3 +29,23 @@ test('R2-H6: once a payment may have gone out, no later save (an older copy from
  assert.equal(reopened.atomicRecords()[0].fundingAttempted,1_800_000_000_000,'the flag survives a reload');
  journal.close();reopened.close();
 });
+test('when a running swap last changed: the steps count, watching does not, a finished swap is gone, and the time travels in the file',async()=>{
+ const {siloSwapRunning,publishSwapChange,swapChangeSnapshot,subscribeSwapChange}=await import('../lib/silo/swap-in-file.mjs'),real=Date.now;let clock=1_800_000_000_000;Date.now=()=>clock;
+ try{
+  const passphrase='correct horse battery staple',journal=await createSiloConversionRecovery({passphrase}),at=()=>journal.atomicChangedAt(siloSwapRunning);
+  assert.equal(at(),0);await journal.saveAtomic(record);assert.equal(at(),clock);const first=clock;
+  clock+=1000;await journal.saveAtomic({...record,xmrConfirmations:3,historyCursor:'x',noLockSeenAt:5,recoveryAttemptAt:6});assert.equal(at(),first,'a new confirmation is not a new step');
+  clock+=1000;await journal.saveAtomic({...record,status:'watching'});assert.equal(at(),clock);const step=clock;
+  clock+=1000;const reopened=await createSiloConversionRecovery({passphrase,snapshot:await journal.backup()});assert.equal(reopened.atomicChangedAt(siloSwapRunning),step);reopened.close();
+  for(const kind of ['silo-atomic-sol-xmr-v1','silo-atomic-xmr-usdc-v1','silo-atomic-usdc-xmr-v1'])assert.equal(siloSwapRunning({kind,status:'watching'}),true,kind);
+  await journal.saveAtomic({...record,status:'done'});assert.equal(at(),0);journal.close();
+ }finally{Date.now=real;}
+ let heard=0;const stop=subscribeSwapChange(()=>heard++);publishSwapChange(5);publishSwapChange(5);publishSwapChange(null);stop();publishSwapChange(7);publishSwapChange(null);assert.equal(heard,2);assert.equal(swapChangeSnapshot(),null);
+});
+test('the wallet screen tells the lost-phone page about every saved step of a swap, and stops when Monero locks',async()=>{
+ const {readFile}=await import('node:fs/promises'),zone=await readFile(new URL('../components/silo-native-zone.tsx',import.meta.url),'utf8'),page=await readFile(new URL('../components/silo-phone-lost.tsx',import.meta.url),'utf8');
+ const saves=zone.match(/await journal\.saveAtomic\([^)]*\);/g)??[],told=zone.match(/await journal\.saveAtomic\([^)]*\);(?:if\(current\(\)\))?tellSwaps\(\);/g)??[];
+ assert.ok(saves.length>=2);assert.equal(told.length,saves.length,'a save of a swap that tells nobody');
+ assert.match(zone,/if\(!shelfOpen\)return;publishSwapChange\(.*return\(\)=>publishSwapChange\(null\);\},\[shelfOpen\]\)/);
+ assert.match(page,/useSyncExternalStore\(subscribeSwapChange,swapChangeSnapshot/);assert.match(page,/phoneLost\(\{[^}]*swapAt/);
+});

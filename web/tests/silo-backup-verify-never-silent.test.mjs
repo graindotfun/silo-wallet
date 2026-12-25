@@ -17,6 +17,7 @@ test('the queued file is verified as soon as the wallet is free, and only then c
  const marks=[...text.matchAll(/markBackup\(true\)/g)].length;assert.ok(marks>=2);
 });
 test('the gate inputs are not disabled while the wallet syncs',()=>{
- const gate=text.slice(text.indexOf('<strong>Verify the exported file</strong>'),text.indexOf('<strong>Verify the exported file</strong>')+1200);
- assert.doesNotMatch(gate,/disabled=\{busy/);assert.match(gate,/disabled=\{verifyPassphrase\.length<12\}/);
+ const start=text.indexOf('<strong>Verify the exported file</strong>'),gate=text.slice(start,text.indexOf('</li></ol>',start));
+ // The file is chosen first and its passphrase asked for after (owner, 19 Dec 2026); a sync never disables either step here.
+ assert.doesNotMatch(gate,/disabled=\{busy/);assert.match(gate,/<SiloFileThenPassphrase name="silo-gate"[\s\S]*?onSubmit=\{\(file,typed\)=>verifyFile\(file,typed\)\}/);
 });
