@@ -93,7 +93,7 @@ export const SILO_OWN_NODE_COPY = Object.freeze({
   back: 'Back to the standard wallet',
   howTitle: 'How to set up your node',
   how: Object.freeze([
-    'Allow the Silo page to call your node: start monerod with --rpc-access-control-origins https://silo.trading',
+    'Allow Silo to call your node: start monerod with --rpc-access-control-origins {origin}',
     'Serve it over https with a valid certificate. The wallet page is https, so the browser blocks plain http. A reverse proxy such as Caddy does this in a few lines.',
     'Add --restricted-rpc so the node answers only the calls a wallet needs. Add --confirm-external-bind whenever the node listens on anything other than this machine (a home network counts). A browser may still block a public page from calling a node on your home network; check before relying on it.',
   ]),

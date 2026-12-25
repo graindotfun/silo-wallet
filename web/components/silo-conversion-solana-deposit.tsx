@@ -4,7 +4,7 @@ import {Buffer} from 'buffer';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Connection} from '@solana/web3.js';
 import type {WalletProvider} from '@/lib/wallet';
-import {sessionRpcFetch} from '@/lib/browser-rpc-session.mjs';
+import {sessionRpcFetch,walletRpcEndpoint} from '@/lib/browser-rpc-session.mjs';
 import {siloSolanaAmount} from '@/lib/silo/solana-amount.mjs';
 import {siloUnits} from '@/lib/silo/amounts.mjs';
 import {siloJson} from '@/lib/silo/bounded-json.mjs';
@@ -61,7 +61,7 @@ export function SiloConversionSolanaDeposit({provider, onBridge}: {provider: Wal
   const savedMeta = localStorage.getItem(orderMetaKey);
   if (savedMeta) { const meta = JSON.parse(savedMeta); if (typeof meta?.orderId === 'string' && typeof meta?.quoteSeal === 'string') { setOrderId(meta.orderId); setQuoteSeal(meta.quoteSeal); } }
  } catch { /* shown via error on next action */ } return () => { mounted.current = false; }; }, []);
- function connection() { return new Connection(new URL('/api/silo/solana/transfer?network=mainnet-beta', window.location.origin).href, {commitment: 'confirmed', disableRetryOnRateLimit: true, fetch: sessionRpcFetch}); }
+ function connection() { return new Connection(walletRpcEndpoint('/api/silo/solana/transfer?network=mainnet-beta'), {commitment: 'confirmed', disableRetryOnRateLimit: true, fetch: sessionRpcFetch}); }
  async function prepare(request: SiloConversionDeposit & {quoteSeal: string}) {
   if (!storage || !provider || provider.kind !== 'native' || busy) throw Error('Silo native Solana wallet required.');
   if (request.asset !== 'sol' && request.asset !== 'usdc') throw Error('Unsupported deposit asset for this wallet.');

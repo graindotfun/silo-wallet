@@ -4,7 +4,7 @@ import {SiloBetaReviewLine,type SiloBeta} from './silo-beta';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Connection} from '@solana/web3.js';
 import type {WalletProvider} from '@/lib/wallet';
-import {sessionRpcFetch} from '@/lib/browser-rpc-session.mjs';
+import {sessionRpcFetch,walletRpcEndpoint} from '@/lib/browser-rpc-session.mjs';
 import {siloSolanaAmount} from '@/lib/silo/solana-amount.mjs';
 import {siloUnits} from '@/lib/silo/amounts.mjs';
 import {SILO_DEVNET_TRADE_ROUTES} from '@/lib/silo/devnet-trade/cpmm.mjs';
@@ -25,7 +25,7 @@ export function SiloDevnetTrade({provider,enabled,beta=null}:{provider:WalletPro
  const owner=provider?.wallet.publicKey?.toBase58()??'',route=routes.find(r=>r.id===routeId)??null,mounted=useRef(true),context=useRef({owner,routeId,enabled,revision:0});
  useLayoutEffect(()=>{context.current={owner,routeId,enabled,revision:context.current.revision+1};return()=>{context.current.revision++;};},[owner,routeId,enabled]);
  const permitted=enabled&&provider?.kind==='native'&&Boolean(route);
- const connection=()=>new Connection(new URL('/api/silo/solana/trade?network=devnet',window.location.origin).href,{commitment:'confirmed',disableRetryOnRateLimit:true,fetch:sessionRpcFetch});
+ const connection=()=>new Connection(walletRpcEndpoint('/api/silo/solana/trade?network=devnet'),{commitment:'confirmed',disableRetryOnRateLimit:true,fetch:sessionRpcFetch});
  const load=()=>{const row=readSiloDevnetTradeJournal(localStorage);setSaved(row);return row;};
  // eslint-disable-next-line react-hooks/set-state-in-effect
  useEffect(()=>{mounted.current=true;try{if(!navigator.locks)throw Error();setSaved(readSiloDevnetTradeJournal(localStorage));setReady(true);}catch{setReady(false);setStatus('Local recovery storage or exclusive locking is unavailable. Trading is held.');}return()=>{mounted.current=false;context.current.revision++;};},[]);

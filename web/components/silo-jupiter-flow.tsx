@@ -14,7 +14,7 @@ import {Buffer} from 'buffer';
 import type {WalletProvider} from '@/lib/wallet';
 import {SILO_SOL_MINT,SILO_USDC_MINT} from '@/lib/silo/swap-referral.mjs';
 import {SILO_WIF_MINT} from '@/lib/silo/jupiter-route-policy.mjs';
-import {sessionRpcFetch} from '@/lib/browser-rpc-session.mjs';
+import {sessionRpcFetch,walletRpcEndpoint} from '@/lib/browser-rpc-session.mjs';
 import {siloJson} from '@/lib/silo/bounded-json.mjs';
 import {siloQuoteAge} from '@/lib/silo/quote-age.mjs';
 import {siloUnits} from '@/lib/silo/amounts.mjs';
@@ -47,7 +47,7 @@ function SiloLegacyJupiterFlow({provider,enabled,network,terms}:{provider:Wallet
  async function prepare(){await task(async()=>{if(!enabled||!terms||network!=='mainnet-beta')throw Error();const revision=generation.current,result=await flow().prepare(terms);if(revision!==generation.current)return;setReview(result);setClock(Date.now());setConsent(null);setStatus('Review one transaction. Price impact and liquidity warnings are unavailable in this narrow route; no safety claim is made.');});}
  async function approve(){await task(async()=>{if(!enabled||!provider||!review||review===expiredReview||!siloQuoteAge(review).canApprove||consent!==review||network!=='mainnet-beta')throw Error();const revision=generation.current,owner=review.terms.owner;
   const assertCurrent=()=>{if(!mounted.current||revision!==generation.current||live.current.provider!==provider||!live.current.enabled||live.current.network!=='mainnet-beta'||provider.wallet.publicKey?.toBase58()!==owner)throw Error('Signing context changed.');};
-  const connection=new Connection(new URL('/api/silo/swap/rpc',window.location.origin).href,{commitment:'confirmed',disableRetryOnRateLimit:true,fetch:sessionRpcFetch});
+  const connection=new Connection(walletRpcEndpoint('/api/silo/swap/rpc'),{commitment:'confirmed',disableRetryOnRateLimit:true,fetch:sessionRpcFetch});
   connection.simulateTransaction=(async(tx:Parameters<Connection['simulateTransaction']>[0])=>{const response=await sessionRpcFetch('/api/silo/swap/simulate',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({terms:review.terms,order:review.order,transactionBase64:Buffer.from(tx.serialize()).toString('base64'),packet:review.packet,executionMode:review.executionMode}),signal:AbortSignal.timeout(15000)});const result=await siloJson(response,16384);if(!response.ok)throw Error();return result;}) as Connection['simulateTransaction'];
   const read=async(method:string,params:unknown[])=>{const response=await sessionRpcFetch(new URL('/api/silo/swap/rpc',window.location.origin).href,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});const result=await siloJson(response,131072);if(!response.ok||result.error)throw Error();return result.result;};
   await flow().approve(review,{consent:approval.current,assertCurrent,sign:async(_review:Review,_guard:()=>void,markPrompt:()=>unknown,captureSigned:(encoded:string)=>unknown)=>signSiloJupiterReview(review,{wallet:{...provider.wallet,publicKey:provider.wallet.publicKey,signTransaction:async(transaction:VersionedTransaction)=>{await markPrompt();const signed=await provider.wallet.signTransaction(transaction);await captureSigned(Buffer.from(signed.serialize()).toString('base64'));return signed;}},connection,read,beneficiary:review.beneficiary,referralAccount:review.referralAccount,assertCurrent:_guard})});

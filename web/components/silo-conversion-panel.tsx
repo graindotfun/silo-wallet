@@ -1,4 +1,6 @@
 'use client';
+import {siloInApp} from '@/lib/silo/app-shell.mjs';
+import {siloWhy} from '@/lib/silo/button-feel.mjs';
 import {SiloWaitBar} from '@/components/silo-wait';
 import {SiloCashoutPrivacy} from './silo-cashout-privacy';
 import {SiloXmrConfirmations} from './silo-xmr-confirmations';
@@ -216,7 +218,7 @@ export function SiloConversionPanel({previewEnabled=false,quotesEnabled=false,ex
   <button type="button" className="silo-convert-flip" aria-label="Flip direction" disabled={unresolved||confirming} onClick={()=>{reset();setPair(flipped=>({from:flipped.to,to:flipped.from}));setAmount('');}}><ArrowDownUp size={20} aria-hidden="true"/></button>
   <div className="silo-window silo-convert-card" data-coin={dest}><div className="silo-convert-row"><span className="silo-label">To</span>{coinSelect('to')}</div><p className="silo-hero" aria-label={selected&&!demonstration?`Indicative receive ${selected.amountTo} ${destLabel}`:'Receive amount not quoted'}><span>{selected?selected.amountTo:quoting?'…':'—'}</span><span className="silo-hero-unit">{destLabel}</span></p><p className="silo-window-sub">{selected&&!demonstration?`You receive about ${selected.amountTo} ${destLabel}`:'You receive about'}{dest==='xmr'?' · native XMR':''}</p>{rateLines&&<ul className="silo-window-sub silo-convert-rate" aria-label="Rate and fees">{rateLines.map(line=><li key={line}>{line}</li>)}</ul>}</div>
   {quotes.length>1&&!unresolved&&<details className="silo-convert-details"><summary>Other providers</summary><div aria-label="Provider quotes">{quotes.map(quote=><button key={quote.id} type="button" aria-pressed={selected?.id===quote.id} disabled={busy||quoting} onClick={()=>{setSelected(quote);setAck(false);if(executionEnabled&&nativeReady)void prepareDestination(quote,epoch.current);}}>{quote.provider} · about {quote.amountTo} {destLabel}</button>)}</div></details>}
-  <button type="button" className="silo-convert-primary" data-keyboard-keep aria-busy={quoting||undefined} disabled={convertOff} aria-describedby={convertOff?convertDescribedBy:undefined} onClick={openSheet}>{quoting?'Getting rate…':'Convert'}</button>
+  <button type="button" className="silo-convert-primary" data-keyboard-keep aria-busy={quoting||undefined} disabled={convertOff} aria-describedby={convertOff?convertDescribedBy:undefined} {...siloWhy([!quoting&&convertReason,convertReason])} onClick={openSheet}>{quoting?'Getting rate…':'Convert'}</button>
   {convertReason&&<p id="silo-convert-reason" className="silo-window-sub" role="status">{convertReason}</p>}
   </>:null}
   {previewEnabled&&!unresolved&&<div className="silo-inset"><p>Review preview · example data. Explore the privacy warnings and disclosures without connecting a wallet or contacting an exchange.</p><button type="button" disabled={busy} onClick={preview}>Preview conversion review</button></div>}
@@ -230,7 +232,7 @@ export function SiloConversionPanel({previewEnabled=false,quotesEnabled=false,ex
   <p>Pay <strong>{amount} {sourceLabel}</strong>, receive about <strong>{selected.amountTo} {destLabel}</strong>, to your {dest==='xmr'?'Monero':'Solana'} wallet, via {selected.provider}. {feeText}; the network fee is shown in your wallet next.</p>
   <p><strong>Next screen: your wallet asks you to approve sending {amount} {sourceLabel}.</strong> Nothing is sent until you approve it there.</p>
   <p className="exposure-note">{privacyLine}</p><p className="exposure-note" data-slot="provider-hold">{CONVERT_HOLD_NOTICE}</p>{quoteExpired&&<p role="alert">This rate expired. A fresh one is loading.</p>}
-  <div className="silo-convert8-acts"><button type="button" className="silo-convert-primary" aria-busy={busy||undefined} disabled={busy||quoteExpired||confirming||!destination} onClick={()=>void confirm()}>{busy?'Working…':'Confirm and convert'}</button><button type="button" className="silo-textlink" disabled={busy||confirming} onClick={()=>setSheet(false)}>Cancel</button></div>
+  <div className="silo-convert8-acts"><button type="button" className="silo-convert-primary" aria-busy={busy||undefined} disabled={busy||quoteExpired||confirming||!destination} data-confirm="slide" data-confirm-key={selected.id} {...siloWhy([!busy&&quoteExpired,'This rate expired. A fresh one is loading.'])} onClick={()=>void confirm()}>{busy?'Working…':siloInApp()?'Slide to convert':'Confirm and convert'}</button><button type="button" className="silo-textlink" disabled={busy||confirming} onClick={()=>setSheet(false)}>Cancel</button></div>
 </div></div>}
   {money.visible&&moneyPhase&&moneyPhase!=='error'&&<SiloMoneyAnimation kind="conversion" assets={[pair.from,pair.to]} phase={moneyPhase} onDismiss={money.dismiss}/>}
   {record&&progress&&<section className="silo-convert-progress silo-convert8-outcome" aria-label="Saved conversion" data-coin={dest}>

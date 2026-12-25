@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useMemo,useSyncExternalStore} from 'react';
 import {Fingerprint,ScanFace} from 'lucide-react';
 import {useSiloSharedPassphrase} from './silo-shared-passphrase';
-import {defaultRevocation,deviceUnlockEnabled,enrolDeviceUnlock,openDeviceUnlockStore,removeDeviceUnlock,siloDeviceUnlockMaybeSupported,unlockWithDevice} from '@/lib/silo/device-unlock.mjs';
+import {defaultRevocation,deviceUnlockEnabled,enrolDeviceUnlock,openDeviceUnlockStore,removeDeviceUnlock,siloNativeDeviceCredentials,siloDeviceUnlockMaybeSupported,unlockWithDevice} from '@/lib/silo/device-unlock.mjs';
 import {ONE_UNLOCK_MESSAGES} from '@/lib/silo/one-unlock.mjs';
 /** Device unlock (Face ID, fingerprint, Windows Hello, device PIN): the offer after a successful passphrase unlock, the button on the locked screen and the switch in
  * Settings. The passphrase stays the root of recovery. The device unlock only fills in the passphrase the person already proved: it is offered only while the wallets
@@ -11,6 +11,9 @@ import {ONE_UNLOCK_MESSAGES} from '@/lib/silo/one-unlock.mjs';
 const DISMISS='silo-device-unlock-offer-dismissed-v1';
 /** Shown when the device check ends without opening anything and no lock caused it (a dismissed sheet, a missing passkey, a refused call). */
 export const SILO_DEVICE_UNLOCK_NOT_FINISHED='The device check did not finish. Try again, or type your passphrase.';
+/** The iOS app keeps its own Keychain key: no passkey, nothing syncs, no device PIN. Its wording says so. */
+const inApp=()=>Boolean(siloNativeDeviceCredentials());
+const unavailableMessage=()=>`Device unlock is not available ${inApp()?'on this device':'in this browser'}. Use your passphrase.`;
 /** Wording only, never used to decide support: what the device check is called on this device. */
 export function siloDeviceLockLabel(agent:string=typeof navigator==='undefined'?'':navigator.userAgent):string{
  if(/iPhone|iPad|iPod/i.test(agent))return 'Face ID or Touch ID';
@@ -60,7 +63,7 @@ export function useSiloDeviceUnlock():SiloDeviceUnlock{
    // Say what is TRUE: re-read the stored state (a pending, revoked or half-finished record is off; only an activated one is on).
    const real=await deviceUnlockEnabled(getStore()).catch(()=>false);
    if(stuck){patch({busy:false,enabled:real,info:false,message:'Device unlock could not be turned on. Open Settings and turn it off to retry.'});return;}
-   patch({busy:false,enabled:real,info:reason==='cancelled'||reason==='stale',message:reason==='stale'?'':reason==='cancelled'?'Device unlock was not turned on.':'Device unlock is not available in this browser. Use your passphrase.'});
+   patch({busy:false,enabled:real,info:reason==='cancelled'||reason==='stale',message:reason==='stale'?'':reason==='cancelled'?'Device unlock was not turned on.':unavailableMessage()});
     }finally{endCeremony(controller);}
  },[unlockState]);
  // OFF is reported only after the stored data is confirmed deleted; otherwise the failure is shown, device unlock stays on, and the same button retries.
@@ -86,7 +89,7 @@ export function useSiloDeviceUnlock():SiloDeviceUnlock{
    if(reason==='stale'||controller.signal.aborted)return;
    if(reason==='cancelled'){patch({info:false,message:SILO_DEVICE_UNLOCK_NOT_FINISHED});return;}
    if(reason==='corrupt'||reason==='missing')await dropBroken();
-   else patch({info:false,message:'Device unlock is not available in this browser. Use your passphrase.'});
+   else patch({info:false,message:unavailableMessage()});
   }finally{endCeremony(controller);patch({busy:false});}
  },[unlockState]);
  // A device-supplied passphrase that no wallet accepts (for example the passphrase was changed): remove it so it cannot keep failing. Only the first instance acts.
@@ -107,7 +110,7 @@ export function SiloDeviceUnlockOffer(){
  if(!device.canOffer||device.dismissed)return null;
  return <section id="silo-device-unlock-offer" aria-label="Device unlock" className="exposure-panel" style={{padding:16}}>
   <h2 style={{margin:'0 0 8px',fontSize:18}}>Unlock with {device.label} next time?</h2>
-  <p className="exposure-note">Use your phone or computer lock instead of typing your passphrase. Your passphrase still protects your backup and is the only way to restore on a new device.</p>
+  <p className="exposure-note">{inApp()?'Use Face ID or Touch ID':'Use your phone or computer lock'} instead of typing your passphrase. Your passphrase still protects your backup and is the only way to restore on a new device.</p>
   <div className="exposure-actions"><button type="button" className="silo-primary" style={control} disabled={device.busy} onClick={()=>void device.enable()}>{device.busy?'Turning on…':'Turn on'}</button><button type="button" style={control} disabled={device.busy} onClick={device.dismiss}>Not now</button></div>
   {device.message&&!device.info&&<p role="alert" className="exposure-error">{device.message}</p>}
  </section>;
@@ -133,9 +136,11 @@ export function SiloDeviceUnlockButton(){
 export function SiloDeviceUnlockSetting(){
  const device=useSiloDeviceUnlock();
  if(!device.maybeSupported)return null;
- return <section id="silo-device-unlock-setting" className="exposure-panel silo-setting"><header><h2>Unlock with device lock</h2><p>Opens your wallets with Face ID, a fingerprint or your device PIN. You still need your passphrase to restore your backup on a new device.</p></header>
+ return <section id="silo-device-unlock-setting" className="exposure-panel silo-setting"><header><h2>Unlock with device lock</h2><p>Opens your wallets with {inApp()?'Face ID or Touch ID':'Face ID, a fingerprint or your device PIN'}. You still need your passphrase to restore your backup on a new device.</p></header>
   <div className="silo-setting-body"><div className="silo-setting-row"><div>
-   <p className="exposure-note">If someone can unlock this device and approve the prompt, they can open your wallets here. If your passkey syncs to other devices (iCloud or Google), anyone who gets both your passkey and a copy of this browser's stored data could open them too. A short device PIN is weaker than your passphrase. Turn this off on shared devices.</p>
+   {inApp()
+    ?<p className="exposure-note">Anyone whose face or finger was on this iPhone when you turned this on can open your wallets here. Adding a face or finger, or removing the iPhone passcode, turns it off. Turn this off on shared devices.</p>
+    :<p className="exposure-note">If someone can unlock this device and approve the prompt, they can open your wallets here. If your passkey syncs to other devices (iCloud or Google), anyone who gets both your passkey and a copy of this browser's stored data could open them too. A short device PIN is weaker than your passphrase. Turn this off on shared devices.</p>}
    {device.enabled===true
     ?<div className="exposure-actions"><button type="button" style={control} disabled={device.busy} onClick={()=>void device.disable()}>Turn off device unlock</button></div>
     :<div className="exposure-actions"><button type="button" className="silo-primary" style={control} disabled={device.busy||device.enabled===null} onClick={()=>void device.enable()}>{device.busy?'Turning on…':`Turn on with ${device.label}`}</button></div>}

@@ -5,17 +5,21 @@ import {ATOMIC_PAUSED_COPY} from '@/lib/silo/atomic-status-copy.mjs';
 import {ACTIVITY_CHAINS,coverageNotes,ACTIVITY_TYPES,filterActivity,groupTimeline,mergeActivity,moneroItems,pendingItems,readActivityFilter,refreshSources,solanaItems,swapItems,updatedLine,writeActivityFilter} from '@/lib/silo/activity-feed.mjs';
 import {atomicPendingServerSnapshot,atomicPendingSnapshot,requestAtomicDirection,subscribeAtomicPending} from '@/lib/silo/atomic-pending.mjs';
 import {SILO_ACTIVITY_BUSY} from './silo-solana-activity';
+import {useSiloInApp} from './silo-app-ui';
+import {SiloAppActivity} from './silo-app-activity';
 import type {SiloActivityPage,SiloRefreshOutcome} from './silo-solana-activity';
 import type {SiloXmrHistoryRow} from './silo-overview';
 export type SiloSolanaActivityStatus='off'|'locked'|'consent'|'loading'|'error'|'ready'|'busy';
-type RefreshResult={at:number;failed:string[];skipped:string[];updated:boolean};
-type Item={id:string;chain:'sol'|'xmr'|'both';type:string;when:number|null;title:string;detail:string;value:string|null;state:string;word:string;now?:boolean;index?:number;dir?:'xmr-sol'|'sol-xmr';sentence?:string;status?:string;href?:string};
+export type RefreshResult={at:number;failed:string[];skipped:string[];updated:boolean};
+export type SiloActivityItem={id:string;chain:'sol'|'xmr'|'both';type:string;when:number|null;title:string;detail:string;value:string|null;state:string;word:string;now?:boolean;index?:number;dir?:'xmr-sol'|'sol-xmr';sentence?:string;status?:string;href?:string};
+type Item=SiloActivityItem;
 const chainLabel:Record<string,string>={all:'All',sol:'Solana',xmr:'Monero'},typeLabel:Record<string,string>={all:'All types',sent:'Sent',received:'Received',swap:'Swaps'};
 /** Activity as a plain timeline: NOW (swaps in progress), TODAY, weekday names, then dates, in the user's own time zone. Each row is one sentence and
  * one status line. Solana rows come from the bounded public read the wallet already makes (when enabled) plus swap receipts saved in this browser;
  * Monero rows from the Monero history the wallet already reads (it records no time, so those rows sit under EARLIER). Refresh re-reads every
  * source and says which one failed. `onRefreshXmr` is optional: the Monero history is read by the wallet when it syncs. */
-export function SiloActivityFeed({activityPage,xmrHistory,owner,solanaStatus,concealed,onRefresh,onRefreshXmr,onOpenSwap,onLoadOlder,swapsPaused={}}:{swapsPaused?:Partial<Record<'xmr-sol'|'sol-xmr',boolean>>;onLoadOlder?:(()=>void)|null;onRefresh?:()=>SiloRefreshOutcome|Promise<SiloRefreshOutcome>;onRefreshXmr?:()=>SiloRefreshOutcome|Promise<SiloRefreshOutcome>;onOpenSwap?:()=>void;activityPage:SiloActivityPage|null;xmrHistory:SiloXmrHistoryRow[]|null;owner:string|null;solanaStatus:SiloSolanaActivityStatus;concealed:boolean;dayLabel?:(time:number|null)=>string}){
+export function SiloActivityFeed({activityPage,xmrHistory,owner,solanaStatus,concealed,onRefresh,onRefreshXmr,onOpenSwap,onLoadOlder,swapsPaused={},test=false}:{test?:boolean;swapsPaused?:Partial<Record<'xmr-sol'|'sol-xmr',boolean>>;onLoadOlder?:(()=>void)|null;onRefresh?:()=>SiloRefreshOutcome|Promise<SiloRefreshOutcome>;onRefreshXmr?:()=>SiloRefreshOutcome|Promise<SiloRefreshOutcome>;onOpenSwap?:()=>void;activityPage:SiloActivityPage|null;xmrHistory:SiloXmrHistoryRow[]|null;owner:string|null;solanaStatus:SiloSolanaActivityStatus;concealed:boolean;dayLabel?:(time:number|null)=>string}){
+ const inApp=useSiloInApp();
  const [filter,setFilter]=useState({chain:'all',type:'all'}),[saved,setSaved]=useState<unknown[]>([]),[savedError,setSavedError]=useState(false);
  const [now,setNow]=useState(()=>Date.now()),[refreshed,setRefreshed]=useState<RefreshResult|null>(null),[refreshing,setRefreshing]=useState(false),latch=useRef(false);
  const pending=useSyncExternalStore(subscribeAtomicPending,atomicPendingSnapshot,atomicPendingServerSnapshot);
@@ -55,6 +59,9 @@ export function SiloActivityFeed({activityPage,xmrHistory,owner,solanaStatus,con
  // A tap on the NOW row opens the swap screen the same way the swap card does (without a handler it clicks the swap card, which stays visible above the list).
  const openSwap=(item:Item)=>{if(item.dir)requestAtomicDirection(item.dir);if(onOpenSwap){onOpenSwap();return;}const cards=document.querySelectorAll<HTMLButtonElement>('.silo-swap-pending-row');cards[item.index??0]?.click();};
  const typeNow=ACTIVITY_TYPES.includes(filter.type)?filter.type:'all';
+ // The iPhone app shows the same data in its own plain words (Received, Sent, the amount, a date). Reading, refreshing and filters are the ones above.
+ if(inApp)return <SiloAppActivity page={activityPage} monero={xmrHistory} moneroAt={xmrReadAt} swaps={swapItems(saved,owner)} test={test} now={now} filter={{chain:filter.chain,type:typeNow}} choose={choose}
+  open={open} openSwap={openSwap} swapsPaused={swapsPaused} status={solanaStatus} busy={refreshing||solanaStatus==='loading'} refresh={()=>{void refresh();}} refreshed={refreshed} savedError={savedError} notes={notes} onLoadOlder={activityPage?.nextCursor?onLoadOlder??null:null} concealed={concealed}/>;
  return <section className="silo-section silo-activity-feed silo-tl" aria-label="All activity">
   <div className="silo-tl-controls">
    <div className="silo-tl-seg" role="radiogroup" aria-label="Show activity from">{ACTIVITY_CHAINS.map((id:string)=><button key={id} type="button" role="radio" aria-checked={filter.chain===id} onClick={()=>choose({...filter,chain:id})}>{chainLabel[id]}</button>)}</div>

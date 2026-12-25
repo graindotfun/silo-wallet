@@ -743,6 +743,8 @@ button.silo-account:hover{background:var(--silo-hover);border-radius:var(--silo-
 .silo-app[data-view=settings][data-page=display] .silo-wallet-controls>#silo-display,
 .silo-app[data-view=settings][data-page=loading] .silo-wallet-controls>#silo-auto-reads-setting,
 .silo-app[data-view=settings][data-page=backup] .silo-wallet-controls>#silo-backup-settings,
+/* Face ID (device unlock) lives with the backup: it was hidden on every Settings page before 19 Dec 2026. */
+.silo-app[data-view=settings][data-page=backup] .silo-wallet-controls>#silo-device-unlock-setting,
 .silo-app[data-view=settings][data-page=devices] .silo-wallet-controls>#silo-account,
 .silo-app[data-view=settings][data-page=fees] .silo-wallet-controls>:is(#silo-economics,#silo-boundaries,#silo-next),
 .silo-app[data-view=settings][data-page=build] .silo-wallet-controls>.silo-hold{display:grid}
@@ -1639,3 +1641,9 @@ button[aria-busy=true]{position:relative}
  .silo-app .silo-wallet-controls .sx-segs i[data-state=now],.silo-send8-track .seg.now .bar,.silo-convert8-track .seg.now .bar{animation:none!important}
  .silo-app button[aria-busy=true]::before{animation:none!important;border-right-color:var(--silo-wait)}
 }
+
+/* Backup files: choose the file first, then type its passphrase (components/silo-file-then-passphrase.tsx, 19 Dec 2026). */
+.silo-file-then-pass{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;flex-basis:100%;width:100%;min-width:0;max-width:100%}
+.silo-file-chosen{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--silo-line);border-radius:4px;background:var(--silo-panel)}
+.silo-file-ok{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--silo-ok,#4c6b4c);color:var(--silo-ok,#d5e2c5);flex:none}
+.silo-file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

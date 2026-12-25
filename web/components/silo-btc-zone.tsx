@@ -1,4 +1,5 @@
 'use client';
+import {siloInApp} from '@/lib/silo/app-shell.mjs';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {SiloContactAssist} from './silo-contacts';
 import {AlertTriangle} from 'lucide-react';
@@ -178,7 +179,7 @@ export function SiloBtcZone({network,sendEnabled,capSats,mainnetMode=false,getAc
     </dl>
     <details className="silo-restore-options"><summary>Details</summary><dl className="silo-disclosure silo-btc-review"><dt>Coins used</dt><dd>{review.summary.inputs.length}</dd><dt>Network</dt><dd>{siloBtcNetworkLabel(network)}</dd></dl></details>
     <p className="exposure-note">{SILO_BTC_COPY.review}</p>
-    <div className="silo-btc-actions"><button className="primary-action" disabled={busy} aria-busy={busy||undefined} onClick={()=>void approve()}>{busy?'Sending…':'Sign and send'}</button><button type="button" disabled={busy} aria-busy={busy||undefined} onClick={()=>setReview(null)}>Cancel</button></div>
+    <div className="silo-btc-actions"><button className="primary-action" disabled={busy} aria-busy={busy||undefined} data-confirm="hold" onClick={()=>void approve()}>{busy?'Sending…':siloInApp()?'Hold to send':'Sign and send'}</button><button type="button" disabled={busy} aria-busy={busy||undefined} onClick={()=>setReview(null)}>Cancel</button></div>
     <p className="exposure-note">{SILO_BTC_COPY.confirmations}</p>
    </>:<>
     <label>To<input value={dest} onChange={event=>setDest(event.target.value)} autoComplete="off" spellCheck={false} placeholder={real?'bc1…':'tb1…'}/></label>

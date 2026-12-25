@@ -1,4 +1,6 @@
 'use client';
+import {siloInApp} from '@/lib/silo/app-shell.mjs';
+import {siloWhy} from '@/lib/silo/button-feel.mjs';
 import {createRecordRunner} from '@/lib/silo/record-runner.mjs';
 import {sessionRpcFetch} from '@/lib/browser-rpc-session.mjs';
 import {useCallback,useEffect,useRef,useState,type ComponentType} from 'react';
@@ -8,12 +10,13 @@ import {createReverseDriver,reverseRecordActive} from '@/lib/silo/atomic-reverse
 import {SiloAssetIcon} from '@/components/silo-asset-icon';
 import {SiloConfirmMeter,SiloWaitBar,SiloWaitDot} from '@/components/silo-wait';
 import {publishAtomicPending} from '@/lib/silo/atomic-pending.mjs';
+import {SiloLineFeed} from '@/components/silo-line-feed';
 import {reverseReturnPlan} from '@/lib/silo/atomic-reverse-return.mjs';
 import {atomicReverseStatus,atomicReverseReturnStatus} from '@/lib/silo/atomic-status-copy.mjs';
 import {holdSiloIdleLock,releaseSiloIdleLock,SILO_SWAP_IDLE_HOLD_MAX_MS} from '@/lib/silo/idle-lock.mjs';
 import {siloUnits} from '@/lib/silo/amounts.mjs';
 import {REVERSE_REFUND_TIMING,REVERSE_IF_FAILS,REVERSE_RECOVERY_TITLE,REVERSE_TERMS,REVERSE_REFUNDING_KICKER,REVERSE_SCAN_FAILED_KICKER} from '@/lib/silo/atomic-reverse-terms.mjs';
-import {ATOMIC_DIRECTION_TEXT,atomicChipAmounts,atomicOverCap,atomicQuoteBody} from '@/lib/silo/atomic-amount.mjs';
+import {ATOMIC_DIRECTION_TEXT,atomicChipAmounts,atomicOverCap,atomicQuoteBody,atomicQuoteIsFor} from '@/lib/silo/atomic-amount.mjs';
 import type {SiloAtomicKeys} from './silo-atomic-panel';
 /** "Swap SOL to XMR, no bridge (beta)". The user locks SOL in the swap program; the maker sends XMR to a shared Monero address that
  * Silo watches itself; at 10 confirmations Silo tells the program the maker may take the SOL; the maker's claim hands Silo the key to
@@ -46,7 +49,11 @@ async function post(action:string,body:unknown){
  * this panel's own functions, unchanged, so the quote request and the swap start are exactly the ones below. */
 export type SiloReverseStartApi={amount:string;setAmount:(value:string)=>void;quote:SiloReverseQuote|null;quoted:boolean;expired:boolean;secondsLeft:number;amountValid:boolean;quoting:boolean;busy:boolean;solanaReady:boolean;walletReady:boolean;error:string;capXmr:string|null;getQuote:()=>void;swap:()=>void;rentLamports:number;feeLamports:number;terms:[string,string][]};
 export function SiloAtomicReversePanel({enabled=false,recoveryOnly=false,network='mainnet',owner=null,sign=null,bridge=null,capXmr=null,startView:StartView}:{startView?:ComponentType<{api:SiloReverseStartApi}>;enabled?:boolean;recoveryOnly?:boolean;network?:'mainnet'|'devnet';owner?:string|null;sign?:((encoded:string,expected:unknown)=>string)|null;bridge?:SiloReverseBridge|null;capXmr?:string|null}){
- const [amount,setAmount]=useState(''),[quote,setQuote]=useState<SiloReverseQuote|null>(null),[quoting,setQuoting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [amount,setAmountText]=useState(''),[quote,setQuote]=useState<SiloReverseQuote|null>(null),[quoting,setQuoting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ // The amount held now, known at once and not only after the next render: an offer belongs to one of these and to no other. Every change of the
+ // amount makes a new one, so an answer that comes late, for an amount that has changed since, is dropped instead of shown or started.
+ const held=useRef({amount:''}),starting=useRef(false);
+ const setAmount=useCallback((value:string)=>{held.current={amount:value};setAmountText(value);},[]);
  const [views,setViews]=useState<Record<string,View>>({}),[ready,setReady]=useState(false),[clock,setClock]=useState(()=>Date.now());
  const bridgeRef=useRef(bridge),signRef=useRef(sign),driver=useRef<ReturnType<typeof createReverseDriver>|null>(null),runner=useRef(createRecordRunner());
  useEffect(()=>{bridgeRef.current=bridge;signRef.current=sign;});
@@ -81,7 +88,7 @@ export function SiloAtomicReversePanel({enabled=false,recoveryOnly=false,network
  const holding=enabled?activeRecords.filter(record=>record.lockAttemptAt&&holdEnd(record)>0).map(record=>`${record.swapId}:${holdEnd(record)}`).join(','):'';
  useEffect(()=>{const ids:string[]=[];for(const item of holding?holding.split(','):[]){const [id,end]=item.split(':');if(holdSiloIdleLock(`atomic-rev:${id}`,Number(end)))ids.push(`atomic-rev:${id}`);}return()=>{for(const id of ids)releaseSiloIdleLock(id);};},[holding]);
  // Home and Activity show a pending-swap card from this summary. Display only; empty while Silo is locked or nothing is active.
- const pendingKey=JSON.stringify(enabled?activeRecords.map(record=>{const plan=reverseReturnPlan(record,{phase:views[record.swapId]?.phase},Math.floor(clock/1000)),phase=views[record.swapId]?.phase??'waiting-maker',conf=Math.max(0,Math.min(XMR_TARGET_CONFIRMATIONS,Number(views[record.swapId]?.confirmations??record.xmrConfirmations??0)||0)),waitTitle=atomicReverseStatus(phase==='xmr-confirming'||phase==='awaiting-maker-xmr'||['locking','confirming','await-claim','sweeping','refunding'].includes(phase)?phase:'setup',{xmr:xmrText(record.quote.xmrAtomic),target:XMR_TARGET_CONFIRMATIONS,confirmations:conf,scanFailed:views[record.swapId]?.scanFailed===true}).headline;return {confirmations:phase==='xmr-confirming'&&views[record.swapId]?.scanFailed!==true?conf:null,confirmTarget:XMR_TARGET_CONFIRMATIONS,waitTitle,swapId:record.swapId,short:record.swapId.slice(0,4).toUpperCase(),phase:views[record.swapId]?.phase??'waiting-maker',xmr:xmrText(record.quote.xmrAtomic),sol:sol(record.quote.lamports),claimBy:null,sendBy:null,dir:'sol-xmr',stage:plan.stage,claimed:plan.claimed,returnBy:plan.returnBy,confirmBy:plan.confirmBy};}):[]);
+ const pendingKey=JSON.stringify(enabled?activeRecords.map(record=>{const plan=reverseReturnPlan(record,{phase:views[record.swapId]?.phase},Math.floor(clock/1000)),phase=views[record.swapId]?.phase??'waiting-maker',conf=Math.max(0,Math.min(XMR_TARGET_CONFIRMATIONS,Number(views[record.swapId]?.confirmations??record.xmrConfirmations??0)||0)),waitTitle=atomicReverseStatus(phase==='xmr-confirming'||phase==='awaiting-maker-xmr'||['locking','confirming','await-claim','sweeping','refunding'].includes(phase)?phase:'setup',{xmr:xmrText(record.quote.xmrAtomic),target:XMR_TARGET_CONFIRMATIONS,confirmations:conf,scanFailed:views[record.swapId]?.scanFailed===true}).headline;return {confirmations:phase==='xmr-confirming'&&views[record.swapId]?.scanFailed!==true?conf:null,confirmTarget:XMR_TARGET_CONFIRMATIONS,scanFailed:phase==='xmr-confirming'&&views[record.swapId]?.scanFailed===true,waitTitle,swapId:record.swapId,short:record.swapId.slice(0,4).toUpperCase(),phase:views[record.swapId]?.phase??'waiting-maker',xmr:xmrText(record.quote.xmrAtomic),sol:sol(record.quote.lamports),claimBy:null,sendBy:null,dir:'sol-xmr',stage:plan.stage,claimed:plan.claimed,returnBy:plan.returnBy,confirmBy:plan.confirmBy};}):[]);
  useEffect(()=>{publishAtomicPending(JSON.parse(pendingKey),'sol-xmr');},[pendingKey]);
  useEffect(()=>()=>publishAtomicPending([],'sol-xmr'),[]);
  const finished=Object.values(views).filter(view=>!reverseRecordActive(view.record));
@@ -89,17 +96,22 @@ export function SiloAtomicReversePanel({enabled=false,recoveryOnly=false,network
  const quoteLive=quote!==null&&Math.floor(clock/1000)<quote.expiresAt;
  const solanaReady=typeof owner==='string'&&owner.length>0&&typeof sign==='function',walletReady=Boolean(bridge?.available);
  async function getQuote(){
-  if(!amountValid||quoting)return;setQuoting(true);setError('');setQuote(null);
-  try{const result=await post('rev-quote',atomicQuoteBody(amount)) as SiloReverseQuote;if(result?.direction!=='sol-xmr'||typeof result.xmrAtomic!=='string'||!Number.isSafeInteger(result.lamports))throw Error('The quote could not be read.');setQuote(result);setClock(Date.now());}
-  catch(failure){setError(failure instanceof Error&&(failure as {userFacing?:boolean}).userFacing?failure.message:'A quote is unavailable right now. Nothing was started.');}
+  const asked=held.current;if(!amountValid||quoting||asked.amount!==amount)return;setQuoting(true);setError('');setQuote(null);
+  try{const result=await post('rev-quote',atomicQuoteBody(amount)) as SiloReverseQuote;if(result?.direction!=='sol-xmr'||typeof result.xmrAtomic!=='string'||!Number.isSafeInteger(result.lamports))throw Error('The quote could not be read.');
+   if(held.current!==asked)return;if(!atomicQuoteIsFor(asked.amount,result.xmrAtomic))throw Error('The quote is for another amount.');
+   setQuote(result);setClock(Date.now());}
+  catch(failure){if(held.current===asked)setError(failure instanceof Error&&(failure as {userFacing?:boolean}).userFacing?failure.message:'A quote is unavailable right now. Nothing was started.');}
   finally{setQuoting(false);}
  }
  async function swap(){
-  const active=driver.current;if(!active||!quote||!quoteLive||!solanaReady||!walletReady||busy||activeRecords.length>0)return;
-  setBusy(true);setError('');
+  const active=driver.current;if(!active||!quote||!quoteLive||!solanaReady||!walletReady||busy||starting.current||activeRecords.length>0)return;
+  // The last look before anything starts: an offer that ran out while the app was away, or that is not for the amount held now, starts nothing.
+  if(quote.expiresAt<=Math.floor(Date.now()/1000)){setClock(Date.now());return;}
+  if(!atomicQuoteIsFor(held.current.amount,quote.xmrAtomic)){setQuote(null);setError('That offer was for another amount. Nothing was started. Get a new one.');return;}
+  starting.current=true;setBusy(true);setError('');
   try{await active.start({quote,owner:owner as string});setQuote(null);setAmount('');await runAll();}
   catch(failure){setError(failure instanceof Error&&(failure as {userFacing?:boolean}).userFacing?failure.message:'The swap could not be started. Nothing was locked.');}
-  finally{setBusy(false);}
+  finally{starting.current=false;setBusy(false);}
  }
  const nowFor=(view:View):Now=>{
   const r=view.record,xmr=xmrText(r.quote.xmrAtomic),t0=Number(r.t0),refundBy:[string,string]=['Confirm by',Number.isFinite(t0)?clockText(t0-MARGIN_S):'-'];
@@ -152,6 +164,10 @@ export function SiloAtomicReversePanel({enabled=false,recoveryOnly=false,network
  const quoted=Boolean(quote&&quoteLive),expired=Boolean(quote&&!quoteLive),q=quote as SiloReverseQuote;
  const spread=quoted?(q.spreadBps/100).toFixed(2).replace(/\.?0+$/,''):'',source=quoted?sourceName(q.priceSource):null;
  return <section id="silo-atomic-reverse" className="exposure-panel sx" aria-labelledby="silo-atomic-reverse-heading" data-stage={shown.length?'active':quoted?'quote':expired?'expired':'start'}><h2 id="silo-atomic-reverse-heading" className="sx-vh">Swap SOL → XMR, no bridge (beta)</h2>
+  {/* The iPhone app's line reads this panel's own form (display only; nothing on the web or Android listens). */}
+  <SiloLineFeed dir="sol-xmr" entry={{on:enabled&&!recoveryOnly,amount,offer:quoteLive&&quote?{lamports:quote.lamports,xmrAtomic:quote.xmrAtomic,solPerXmr:quote.solPerXmr,spreadBps:quote.spreadBps,expiresAt:quote.expiresAt}:null,expired:quote!==null&&!quoteLive,quoting,busy,solanaReady,walletReady,error,capXmr,active:activeRecords.length,
+   done:finished.map(view=>({swapId:view.record.swapId,result:view.record.result??'',xmr:xmrText(view.record.quote.xmrAtomic),sol:sol(view.record.quote.lamports)})),terms:TERMS}}
+   onAmount={value=>{setAmount(value);setQuote(null);setError('');}} onQuote={()=>void getQuote()} onSwap={()=>void swap()} onClear={clear}/>
   {!bridge?<div className="sx-main"><div className="silo-inset sx-now sx-lockedbox" data-tone="warn"><p className="sx-now-k">Silo is locked</p><p className="sx-now-t">Unlock to continue a swap</p><p className="sx-now-b">If a swap is in progress, it pauses while Silo is locked, and its deadlines keep running. Unlock your Monero wallet to continue.</p><button type="button" className="silo-primary sx-go" data-primary onClick={()=>{location.hash='#wallets/xmr';}}>Unlock Monero wallet</button></div></div>:<>
   {!solanaReady&&<p className="sx-notice" role="status">Unlock your Silo Solana wallet first. The SOL is locked from there.</p>}
   {!walletReady&&<p className="sx-notice" role="status">Your Monero wallet is open but not ready yet (Wallets, then Monero). The XMR arrives there.</p>}
@@ -168,8 +184,8 @@ export function SiloAtomicReversePanel({enabled=false,recoveryOnly=false,network
     <p className="sx-rate">{quoted?<><span>Market 1 XMR ≈ <b>{atomicRateText(q.solPerXmr)} SOL</b></span><span className="sx-rate-t" role="timer" aria-label={`Offer valid for ${countdown(q.expiresAt-clock/1000)}`}>Valid {countdown(q.expiresAt-clock/1000)}</span></>:expired?<span role="status">Offer expired. Nothing was started.</span>:'Rate shown after you get an offer.'}</p>
    </div>
    {quoted&&<p className="sx-lock" data-line="lock">You lock {sol(q.lamports)} SOL plus a {sol(RENT_LAMPORTS)} SOL deposit that comes back to you.</p>}
-   {quoted?<button type="button" className="silo-primary sx-go" data-primary disabled={busy||!solanaReady||!walletReady} aria-busy={busy||undefined} onClick={()=>void swap()}>{busy?'Starting…':'Start swap'}</button>
-    :<button type="button" className="silo-primary sx-go" data-primary disabled={!amountValid||quoting||busy||!solanaReady||!walletReady} aria-busy={quoting||undefined} onClick={()=>void getQuote()}>{quoting?'Getting offer…':expired?'Get a new offer':'Get offer'}</button>}
+   {quoted?<button type="button" className="silo-primary sx-go" data-primary disabled={busy||!solanaReady||!walletReady} aria-busy={busy||undefined} data-confirm="slide" data-confirm-key={q.expiresAt} {...siloWhy([!busy&&!solanaReady,'Unlock Solana first.'],[!busy&&!walletReady,'Unlock Monero first.'])} onClick={()=>void swap()}>{busy?'Starting…':siloInApp()?'Slide to swap':'Start swap'}</button>
+    :<button type="button" className="silo-primary sx-go" data-primary disabled={!amountValid||quoting||busy||!solanaReady||!walletReady} aria-busy={quoting||undefined} {...siloWhy([!quoting&&!busy&&!solanaReady,'Unlock Solana first.'],[!quoting&&!busy&&!walletReady,'Unlock Monero first.'],[!quoting&&!busy&&!amountValid,'Type an amount first.'])} onClick={()=>void getQuote()}>{quoting?'Getting offer…':expired?'Get a new offer':'Get offer'}</button>}
    <p className="sx-safety" data-line="safety">{ATOMIC_DIRECTION_TEXT['sol-xmr'].safety}</p>
    <p className="sx-note" data-line="note">{ATOMIC_DIRECTION_TEXT['sol-xmr'].note}</p>
    {error&&<p role="alert" className="exposure-error">{error}</p>}

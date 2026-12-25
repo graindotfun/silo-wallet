@@ -1,4 +1,5 @@
 'use client';
+import {siloWhen} from '@/lib/silo/when.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {siloUnits} from '@/lib/silo/amounts.mjs';
 import {SiloHiddenAmount} from './silo-balance-visibility';
@@ -8,7 +9,7 @@ export type XmrFeeEstimator=(input:{address:string;amount:string;signal:AbortSig
 export function siloXmrFeeEstimateView(value:XmrUnsignedFeeEstimate,now=Date.now()){
  const atomic=(raw:unknown)=>typeof raw==='string'&&/^[1-9]\d{0,19}$/.test(raw)&&BigInt(raw)<=18446744073709551615n;
  if(!value||value.kind!=='unsigned-model-estimate'||!atomic(value.networkFeeLowRaw)||!atomic(value.networkFeeHighRaw)||BigInt(value.networkFeeLowRaw)>BigInt(value.networkFeeHighRaw)||[value.exact,value.feeLimit,value.affordabilityChecked,value.transactionBuilt].some(flag=>flag!==false)||!Number.isSafeInteger(value.checkedAt)||!Number.isSafeInteger(value.expiresAt)||!Number.isSafeInteger(now)||value.checkedAt<0||now<value.checkedAt||value.expiresAt<=value.checkedAt||value.expiresAt-value.checkedAt>30000||typeof value.priorityLabel!=='string'||value.priorityLabel.length<1||value.priorityLabel.length>80||/[\u0000-\u001f\u007f-\u009f]/.test(value.priorityLabel)||!value.model||value.model.version!=='hf16-single-recipient-estimate-v1'||value.model.maxInputs!==128||value.model.hardFork!==16||value.model.ringSize!==16||value.model.maxAgeMs!==30000)throw Error('Unsigned fee estimate unavailable.');
- return {expired:now>=value.expiresAt,low:siloUnits(value.networkFeeLowRaw,12),high:siloUnits(value.networkFeeHighRaw,12),checkedAt:new Date(value.checkedAt).toISOString()};
+ return {expired:now>=value.expiresAt,low:siloUnits(value.networkFeeLowRaw,12),high:siloUnits(value.networkFeeHighRaw,12),checkedAt:siloWhen(value.checkedAt)};
 }
 type State={key:string;phase:'loading'|'unknown'|'ready'|'expired';value?:XmrUnsignedFeeEstimate};
 function SiloXmrFeeEstimateContext({address,amount,context,enabled,estimate}:{address:string;amount:string;context:string;enabled:boolean;estimate?:XmrFeeEstimator}){
@@ -20,7 +21,7 @@ function SiloXmrFeeEstimateContext({address,amount,context,enabled,estimate}:{ad
  const active=allowed&&state?.key===requestKey?state:null;let presentation:ReturnType<typeof siloXmrFeeEstimateView>|null=null;try{if(active?.value)presentation=siloXmrFeeEstimateView(active.value);}catch{/* Malformed/stale model data cannot become a displayed fee. */}
  useEffect(()=>{if(!active?.value||active.phase!=='ready')return;const key=active.key,timer=setTimeout(()=>setState(previous=>previous?.key===key?{...previous,phase:'expired'}:previous),Math.max(0,active.value.expiresAt-Date.now())+1);return()=>clearTimeout(timer);},[active?.key,active?.phase,active?.value]);
  const expired=active?.phase==='expired'||presentation?.expired===true;
- return <section className="silo-review" aria-label="Estimated Monero network fee"><h4>Estimated network fee</h4><p className="exposure-note">This approximate range is not a fee ceiling or an affordability check. No transaction is built or signed for this estimate. Review transfer shows the exact fee before you confirm.</p>
+ return <section className="silo-review" data-fee-idle={!allowed||undefined} aria-label="Estimated Monero network fee"><h4>Estimated network fee</h4><p className="exposure-note">This approximate range is not a fee ceiling or an affordability check. No transaction is built or signed for this estimate. Review transfer shows the exact fee before you confirm.</p>
  {!allowed?<p role="status">{typeof estimate!=='function'?'Unsigned fee estimates are unavailable in this wallet engine. No fee or affordability result was established.':'Estimate not checked. Open and sync this wallet, finish its backup gate, and enter a recipient and amount while online.'}</p>:!active||active.phase==='loading'?<p role="status">Checking unsigned fee estimate…</p>:expired?<p role="status">Estimate expired. Refresh to check an approximate range again; the fee is not known now.</p>:active.phase==='unknown'||!presentation?<p role="status">Estimate unavailable. No fee or affordability result was established. Review transfer checks the exact fee separately.</p>:<><p><SiloHiddenAmount>Approximate network fee range: {presentation.low}–{presentation.high} XMR</SiloHiddenAmount></p><p>{active.value!.priorityLabel}</p><p>Generic fee data checked: {presentation.checkedAt}</p><p className="exposure-note">The final fee depends on which funds your wallet uses and the fee priority. Check the final review before approving.</p></>}
  <button disabled={!allowed||active?.phase==='loading'} onClick={()=>setRefresh(value=>value+1)}>Check fee again</button>
  </section>;

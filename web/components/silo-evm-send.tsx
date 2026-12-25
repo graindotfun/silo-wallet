@@ -1,4 +1,5 @@
 'use client';
+import {siloInApp} from '@/lib/silo/app-shell.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {SiloContactAssist} from './silo-contacts';
 import {keccak256} from 'viem';
@@ -164,7 +165,7 @@ export function SiloEvmSend({session,chain,sending=true}:{session:SiloNativeSess
    </dl>
    <p className="exposure-note">Silo adds no fee. Check the address: a transfer cannot be undone. Beta limit ${prepared.capUsd} per transfer, counting the amount plus the largest expected fee. Silo checks it again when the signed transfer is sent.</p>
    <p className="exposure-note">Dollar amounts are estimates at the current market price (about a minute old) and can differ when the transfer is confirmed. The execution fee is capped in the network&apos;s own units: at most {prepared.maxFeeGwei??'?'} gwei per gas, 21,000 gas.{prepared.l1FeeWei&&prepared.l1FeeWei!=='0'?' The Ethereum data fee is not capped by the transfer itself.':''}</p>
-   <div className="exposure-actions"><button className="silo-primary" disabled={step==='signing'} aria-busy={step==='signing'||undefined} onClick={()=>void confirm()}>{step==='signing'?'Sending…':'Confirm and send'}</button><button disabled={step==='signing'} onClick={again}>Cancel</button></div>
+   <div className="exposure-actions"><button className="silo-primary" disabled={step==='signing'} aria-busy={step==='signing'||undefined} data-confirm="hold" onClick={()=>void confirm()}>{step==='signing'?'Sending…':siloInApp()?'Hold to send':'Confirm and send'}</button><button disabled={step==='signing'} onClick={again}>Cancel</button></div>
   </>}
   {step==='resolve'&&<>
    {attempt

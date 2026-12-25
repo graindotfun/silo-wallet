@@ -1,4 +1,5 @@
 'use client';
+import {siloInApp} from '@/lib/silo/app-shell.mjs';
 import {SiloHiddenAmount} from './silo-balance-visibility';
 import {useEffect,useRef,useState} from 'react';
 import {SiloReceiveAddress} from './silo-receive-address';
@@ -45,7 +46,7 @@ export function SiloEvmZone({chains,enabled,onReport,nativePermitted=false,revie
  const disclosure=siloDisclosure('evm');
  const shown=receiveReady?address:null;
  return <section id="silo-evm" className="exposure-panel silo-zone">
-  <div className="silo-zone-head"><SiloAssetIcon asset={chainId===8453?'base':chainId===56?'bnb':'eth'}/><div><h2>EVM · public zone</h2><span className="silo-zone-network">{usable.map(row=>row.name).join(', ')} · {sendPermitted&&usable.some(row=>row.send)?'view, receive and send':'view and receive'}</span></div><span className="silo-tag">Public</span></div>
+  <div className="silo-zone-head"><SiloAssetIcon asset={chainId===8453?'base':chainId===56?'bnb':'eth'}/><div><h2>{siloInApp()?'Other networks':'EVM · public zone'}</h2><span className="silo-zone-network">{usable.map(row=>row.name).join(', ')} · {sendPermitted&&usable.some(row=>row.send)?'view, receive and send':'view and receive'}</span></div><span className="silo-tag">Public</span></div>
   {shown&&<div className="silo-wallet-grid">
    <div className="silo-wallet-col">
     <div className="silo-inset">

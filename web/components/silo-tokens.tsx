@@ -1,4 +1,5 @@
 'use client';
+import {useSiloCopied} from './silo-button-feel';
 import {useEffect,useState} from 'react';
 import {Check,Copy} from 'lucide-react';
 import {sessionRpcFetch} from '@/lib/browser-rpc-session.mjs';
@@ -51,8 +52,8 @@ export function SiloUnverified({imitates}:{imitates:string|null}){
  return <span className="silo-unverified" title="Name and symbol are set by the token's creator and are not checked by Silo.">{imitates?`Unverified · not official ${imitates}`:'Unverified'}</span>;
 }
 function CopyMint({mint}:{mint:string}){
- const [copied,setCopied]=useState(false);
- return <button type="button" className="silo-token-copy" onClick={()=>{navigator.clipboard.writeText(mint).then(()=>setCopied(true),()=>setCopied(false));}} aria-label={copied?'Mint address copied':'Copy mint address'}>{copied?<Check size={14} aria-hidden="true"/>:<Copy size={14} aria-hidden="true"/>}</button>;
+ const [copied,setCopied]=useSiloCopied(false as boolean);
+ return <button type="button" className="silo-token-copy" data-copied={copied||undefined} onClick={()=>{navigator.clipboard.writeText(mint).then(()=>setCopied(true),()=>setCopied(false));}} aria-label={copied?'Mint address copied':'Copy mint address'}>{copied?<Check size={14} aria-hidden="true"/>:<Copy size={14} aria-hidden="true"/>}</button>;
 }
 /** Token rows for the public Solana zone. */
 export function SiloTokenList({holdings,tokens,priced}:{holdings:SiloHolding[];tokens:Map<string,SiloTokenInfo>|null;priced:boolean}){

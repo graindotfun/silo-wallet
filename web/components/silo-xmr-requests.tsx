@@ -1,4 +1,5 @@
 'use client';
+import {useSiloCopied} from './silo-button-feel';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Check,Copy,Download,Link2,Share2} from 'lucide-react';
 import {siloRequestUriQr} from '@/lib/silo/receive-qr.mjs';
@@ -19,7 +20,7 @@ function RequestCard({row,network,open,onToggle,wallet,payPage}:{row:RequestRow;
  const uri=useMemo(()=>buildMoneroUri({address:row.address,amountAtomic:row.amountAtomic,note:row.note}),[row]);
  const link=useMemo(()=>buildRequestLink(payPage,{address:row.address,amountAtomic:row.amountAtomic,note:row.note}),[row,payPage]);
  const qr=useMemo(()=>{try{return siloRequestUriQr(uri);}catch{return null;}},[uri]);
- const [copied,setCopied]=useState(''),[receipt,setReceipt]=useState<{hash:string;text:string}|null>(null),[problem,setProblem]=useState('');
+ const [copied,setCopied]=useSiloCopied('' as string),[receipt,setReceipt]=useState<{hash:string;text:string}|null>(null),[problem,setProblem]=useState('');
  const copy=async(what:string,text:string)=>{try{await copyText(text);setCopied(what);setProblem('');}catch{setCopied('');setProblem('Copy is unavailable here. Select the text and copy it.');}};
  async function share(){
   try{if(navigator.share){await navigator.share({title:'Monero payment request',url:link});return;}}catch(failure){if((failure as Error)?.name==='AbortError')return;}
@@ -46,8 +47,8 @@ function RequestCard({row,network,open,onToggle,wallet,payPage}:{row:RequestRow;
     <SiloAddressText address={row.address}/>
     <div className="silo-request-buttons">
      <button type="button" onClick={()=>void share()}>{typeof navigator.share==='function'?<Share2 size={17} aria-hidden="true"/>:<Link2 size={17} aria-hidden="true"/>}Share link</button>
-     <button type="button" onClick={()=>void copy('link',link)}>{copied==='link'?<Check size={17} aria-hidden="true"/>:<Copy size={17} aria-hidden="true"/>}{copied==='link'?'Link copied':'Copy link'}</button>
-     <button type="button" onClick={()=>void copy('address',row.address)}>{copied==='address'?<Check size={17} aria-hidden="true"/>:<Copy size={17} aria-hidden="true"/>}{copied==='address'?'Address copied':'Copy address'}</button>
+     <button type="button" data-copied={copied==='link'||undefined} onClick={()=>void copy('link',link)}>{copied==='link'?<Check size={17} aria-hidden="true"/>:<Copy size={17} aria-hidden="true"/>}{copied==='link'?'Link copied':'Copy link'}</button>
+     <button type="button" data-copied={copied==='address'||undefined} onClick={()=>void copy('address',row.address)}>{copied==='address'?<Check size={17} aria-hidden="true"/>:<Copy size={17} aria-hidden="true"/>}{copied==='address'?'Address copied':'Copy address'}</button>
     </div>
     <p className="exposure-note">The link and the code show this one-time address, the amount and your note. They do not show your name, your balance or your other addresses.</p>
    </div>}
@@ -55,7 +56,7 @@ function RequestCard({row,network,open,onToggle,wallet,payPage}:{row:RequestRow;
     <span>{requestAmountText(p.amountAtomic)} XMR · {p.confirmed?`${Math.min(p.confirmations??0,10)}/10 confirmations`:'in the network pool'}</span>
     {p.confirmed&&(p.confirmations??0)>=10&&<button type="button" onClick={()=>void makeReceipt(p)}>Make receipt</button>}
    </li>)}</ul>}
-   {receipt&&<div className="silo-request-receipt"><pre>{receipt.text}</pre><div className="silo-request-buttons"><button type="button" onClick={()=>void copy('receipt',receipt.text)}>{copied==='receipt'?<Check size={17} aria-hidden="true"/>:<Copy size={17} aria-hidden="true"/>}{copied==='receipt'?'Receipt copied':'Copy receipt'}</button><button type="button" onClick={()=>download(receipt.text,receipt.hash)}><Download size={17} aria-hidden="true"/>Save receipt</button></div><p className="exposure-note">The receipt names this one payment only. The payment proof lets the payer check it; it does not reveal any other payment.</p></div>}
+   {receipt&&<div className="silo-request-receipt"><pre>{receipt.text}</pre><div className="silo-request-buttons"><button type="button" data-copied={copied==='receipt'||undefined} onClick={()=>void copy('receipt',receipt.text)}>{copied==='receipt'?<Check size={17} aria-hidden="true"/>:<Copy size={17} aria-hidden="true"/>}{copied==='receipt'?'Receipt copied':'Copy receipt'}</button><button type="button" onClick={()=>download(receipt.text,receipt.hash)}><Download size={17} aria-hidden="true"/>Save receipt</button></div><p className="exposure-note">The receipt names this one payment only. The payment proof lets the payer check it; it does not reveal any other payment.</p></div>}
    {problem&&<p role="alert">{problem}</p>}
   </div>}
  </li>;
